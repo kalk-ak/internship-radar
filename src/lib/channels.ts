@@ -1,7 +1,10 @@
 import nodemailer from "nodemailer";
+import { generateVAPIDKeys, sendNotification } from "web-push";
+import { appUrl } from "./env";
 import type { Settings } from "./settings";
+import type { PushSubscriptionData } from "./types";
 
-export type SendResult = { ok: true; detail?: string } | { ok: false; detail: string };
+export type SendResult = { ok: true; detail?: string } | { ok: false; detail: string; expired?: boolean };
 
 const TIMEOUT_MS = 15_000;
 
@@ -16,6 +19,51 @@ async function failure(res: Response, label: string): Promise<SendResult> {
 
 function errorResult(err: unknown): SendResult {
   return { ok: false, detail: err instanceof Error ? err.message : String(err) };
+}
+
+/* -------------------------------------------------------------- web push */
+
+export interface WebPushPayload {
+  title: string;
+  body: string;
+  url: string;
+  tag?: string;
+}
+
+export function isValidPushSubscription(raw: unknown): raw is PushSubscriptionData {
+  if (!raw || typeof raw !== "object") return false;
+  const sub = raw as Record<string, unknown>;
+  if (typeof sub.endpoint !== "string" || !/^https:\/\/.{10,2000}$/.test(sub.endpoint)) return false;
+  const keys = sub.keys as Record<string, unknown> | undefined;
+  return Boolean(keys && typeof keys.p256dh === "string" && keys.p256dh.length > 10 && typeof keys.auth === "string" && keys.auth.length > 10);
+}
+
+export function generateVapidKeys() {
+  return generateVAPIDKeys();
+}
+
+export async function sendWebPush(settings: Settings, subscription: PushSubscriptionData, payload: WebPushPayload): Promise<SendResult> {
+  if (!settings.vapidPublicKey || !settings.vapidPrivateKey) {
+    return { ok: false, detail: "Web Push VAPID keys are not configured" };
+  }
+  const subject = process.env.VAPID_SUBJECT || (settings.emailUser ? `mailto:${settings.emailUser}` : appUrl());
+  try {
+    await sendNotification(subscription, JSON.stringify(payload), {
+      TTL: 60 * 60,
+      vapidDetails: {
+        subject,
+        publicKey: settings.vapidPublicKey,
+        privateKey: settings.vapidPrivateKey,
+      },
+    });
+    return { ok: true };
+  } catch (err) {
+    const statusCode = (err as { statusCode?: number })?.statusCode;
+    if (statusCode === 404 || statusCode === 410) {
+      return { ok: false, detail: `Push subscription expired (${statusCode})`, expired: true };
+    }
+    return errorResult(err);
+  }
 }
 
 /* ----------------------------------------------------------------- email */
@@ -131,6 +179,24 @@ export function normalizePhone(input: string): string | null {
   return /^\+[1-9]\d{7,14}$/.test(e164) ? e164 : null;
 }
 
+/** Validates Meta WhatsApp Cloud API credentials without sending a message. */
+export async function verifyWhatsAppCloud(settings: Settings): Promise<SendResult> {
+  if (!settings.whatsappToken || !settings.whatsappPhoneNumberId) {
+    return { ok: false, detail: "Enter both the access token and the phone number ID." };
+  }
+  try {
+    const res = await http(
+      `https://graph.facebook.com/v23.0/${encodeURIComponent(settings.whatsappPhoneNumberId)}?fields=display_phone_number,verified_name`,
+      { headers: { Authorization: `Bearer ${settings.whatsappToken}` } },
+    );
+    if (!res.ok) return failure(res, "WhatsApp Cloud");
+    const info = (await res.json()) as { display_phone_number?: string; verified_name?: string };
+    return { ok: true, detail: info.display_phone_number || info.verified_name };
+  } catch (err) {
+    return errorResult(err);
+  }
+}
+
 /** Official Meta WhatsApp Cloud API. Uses a template when configured (required outside the 24h window). */
 export async function sendWhatsAppCloud(
   settings: Settings,
@@ -211,7 +277,9 @@ export async function postInstagram(settings: Settings, imageUrl: string, captio
   const token = settings.instagramToken;
   if (!token) return { ok: false, detail: "Instagram is not configured" };
   try {
-    const userId = settings.instagramUserId || (await instagramMe(token)).user_id;
+    const me = settings.instagramUserId ? null : await instagramMe(token);
+    const userId = settings.instagramUserId || me?.user_id || me?.id;
+    if (!userId) return { ok: false, detail: "Could not determine Instagram user ID" };
     const create = await http(`${IG}/${userId}/media`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -220,14 +288,18 @@ export async function postInstagram(settings: Settings, imageUrl: string, captio
     if (!create.ok) return failure(create, "Instagram create");
     const { id: creationId } = (await create.json()) as { id: string };
 
-    // Containers are usually ready immediately for images; poll briefly just in case.
-    for (let i = 0; i < 5; i++) {
+    // Containers are usually ready quickly for images; poll until FINISHED.
+    for (let i = 0; i < 8; i++) {
       const status = await http(`${IG}/${creationId}?fields=status_code`, {
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (!status.ok) return failure(status, "Instagram status");
       const { status_code } = (await status.json()) as { status_code?: string };
       if (status_code === "FINISHED" || !status_code) break;
-      if (status_code === "ERROR") return { ok: false, detail: "Instagram rejected the image" };
+      if (status_code === "ERROR" || status_code === "EXPIRED") {
+        return { ok: false, detail: `Instagram media container ${status_code.toLowerCase()}` };
+      }
+      if (i === 7) return { ok: false, detail: "Instagram image processing timed out" };
       await new Promise((r) => setTimeout(r, 1500));
     }
 

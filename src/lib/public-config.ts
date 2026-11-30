@@ -5,6 +5,8 @@ export async function publicChannelConfig(): Promise<ChannelConfig> {
   const s = await getSettings();
   const status = channelStatus(s);
   return {
+    pushReady: status.push,
+    vapidPublicKey: status.push ? s.vapidPublicKey : undefined,
     emailReady: status.email,
     telegramReady: status.telegram && Boolean(s.telegramBotUsername),
     whatsappCloud: status.whatsappCloud,

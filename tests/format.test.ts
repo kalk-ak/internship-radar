@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { discordPayload, emailContent, telegramHtml, templateParams } from "../src/lib/format";
+import { discordPayload, emailContent, telegramHtml, templateParams, webPushPayload } from "../src/lib/format";
 import { buildAlert } from "../src/lib/match";
 import type { Role } from "../src/lib/types";
 
@@ -29,8 +29,15 @@ describe("formatters", () => {
 
   it("respects Discord embed limits", () => {
     const payload = discordPayload(alert, links);
+    expect(payload.embeds.length).toBeGreaterThan(0);
     expect(payload.embeds.length).toBeLessThanOrEqual(10);
-    for (const e of payload.embeds) expect(e.fields.length).toBeLessThanOrEqual(25);
+    let totalEmbedChars = 0;
+    for (const e of payload.embeds) {
+      expect(e.fields.length).toBeLessThanOrEqual(25);
+      totalEmbedChars += e.title.length;
+      for (const f of e.fields) totalEmbedChars += f.name.length + f.value.length;
+    }
+    expect(totalEmbedChars).toBeLessThanOrEqual(6000);
     expect(payload.content.length).toBeLessThanOrEqual(2000);
   });
 
@@ -40,7 +47,20 @@ describe("formatters", () => {
     expect(html).not.toContain("<script>");
   });
 
-  it("produces single-line WhatsApp template params", () => {
-    for (const p of templateParams(alert, links.board)) expect(p).not.toMatch(/[\n\t]/);
+  it("produces single-line WhatsApp template params without forbidden whitespace", () => {
+    const dirtyAlert = buildAlert([
+      { ...roles[0], title: "SWE\nIntern\t(Core)     Team", locations: ["New York,\nNY"] },
+    ])!;
+    for (const p of templateParams(dirtyAlert, links.board)) {
+      expect(p).not.toMatch(/[\r\n\t]/);
+      expect(p).not.toMatch(/ {5,}/);
+    }
+  });
+
+  it("produces concise web push payloads", () => {
+    const push = webPushPayload(alert, links);
+    expect(push.title.length).toBeLessThanOrEqual(120);
+    expect(push.body.length).toBeLessThanOrEqual(240);
+    expect(push.url).toBe(links.board);
   });
 });

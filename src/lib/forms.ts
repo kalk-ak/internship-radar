@@ -10,6 +10,8 @@ export function str(form: FormData, key: string) {
 export function readChannels(form: FormData): ChannelInput {
   const on = (k: string) => form.get(`use_${k}`) === "on";
   return {
+    push: on("push"),
+    pushSubscription: on("push") ? str(form, "pushSubscription") ?? "" : "",
     email: on("email") ? str(form, "email") ?? "" : "",
     telegram: on("telegram"),
     discordWebhook: on("discord") ? str(form, "discordWebhook") ?? "" : "",

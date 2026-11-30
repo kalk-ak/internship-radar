@@ -1,6 +1,12 @@
 import type { SetupReport } from "@/lib/subscribers";
 
-const CHANNEL_NAMES: Record<string, string> = { email: "Email", telegram: "Telegram", discord: "Discord", whatsapp: "WhatsApp" };
+const CHANNEL_NAMES: Record<string, string> = {
+  push: "Push",
+  email: "Email",
+  telegram: "Telegram",
+  discord: "Discord",
+  whatsapp: "WhatsApp",
+};
 
 const TONE = {
   verified: { mark: "Connected", cls: "bg-ok-wash text-ok" },

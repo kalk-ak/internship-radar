@@ -1,5 +1,6 @@
 import { decrypt, encrypt } from "./crypto";
 import { kv } from "./kv";
+import type { AtsBoard } from "./types";
 
 /**
  * Channel credentials. They can come from environment variables or be
@@ -22,10 +23,14 @@ export interface Settings {
   instagramUserId?: string;
   instagramUsername?: string;
   instagramTokenRefreshedAt?: number;
+  vapidPublicKey?: string; // Web Push VAPID public key
+  vapidPrivateKey?: string; // Web Push VAPID private key
   extraHotCompanies?: string[];
+  disabledSources?: string[];
+  customBoards?: AtsBoard[];
 }
 
-export const SECRET_FIELDS = ["emailPassword", "telegramBotToken", "whatsappToken", "instagramToken"] as const;
+export const SECRET_FIELDS = ["emailPassword", "telegramBotToken", "whatsappToken", "instagramToken", "vapidPrivateKey"] as const;
 
 const ENV_MAP: Partial<Record<keyof Settings, string>> = {
   emailUser: "GMAIL_USER",
@@ -38,6 +43,8 @@ const ENV_MAP: Partial<Record<keyof Settings, string>> = {
   whatsappPhoneNumberId: "WHATSAPP_PHONE_NUMBER_ID",
   whatsappTemplate: "WHATSAPP_TEMPLATE",
   whatsappTemplateLang: "WHATSAPP_TEMPLATE_LANG",
+  vapidPublicKey: "VAPID_PUBLIC_KEY",
+  vapidPrivateKey: "VAPID_PRIVATE_KEY",
 };
 
 const KEY = "settings:v1";
@@ -81,6 +88,7 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
 
 export function channelStatus(s: Settings) {
   return {
+    push: Boolean(s.vapidPublicKey && s.vapidPrivateKey),
     email: Boolean(s.emailUser && s.emailPassword),
     telegram: Boolean(s.telegramBotToken),
     discord: true,

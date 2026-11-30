@@ -1,4 +1,13 @@
-import { isDiscordWebhook, normalizePhone, sendCallMeBot, sendDiscord, sendEmail, sendWhatsAppCloud } from "./channels";
+import {
+  isDiscordWebhook,
+  isValidPushSubscription,
+  normalizePhone,
+  sendCallMeBot,
+  sendDiscord,
+  sendEmail,
+  sendWebPush,
+  sendWhatsAppCloud,
+} from "./channels";
 import { randomId, randomToken } from "./crypto";
 import { appUrl } from "./env";
 import { escapeHtml } from "./format";
@@ -66,6 +75,8 @@ export function hasVerifiedChannel(sub: Subscriber) {
 /* ---------------------------------------------------------- input model */
 
 export interface ChannelInput {
+  push?: boolean;
+  pushSubscription?: string;
   email?: string;
   telegram?: boolean;
   discordWebhook?: string;
@@ -114,6 +125,20 @@ async function sendEmailVerification(sub: Subscriber, settings: Settings): Promi
     : { channel: "email", status: "failed", message: `Couldn't send the confirmation email: ${res.detail}` };
 }
 
+async function verifyPush(sub: Subscriber, settings: Settings): Promise<SetupReport> {
+  const push = sub.channels.push!;
+  const res = await sendWebPush(settings, push.subscription, {
+    title: "Internship Radar alerts enabled",
+    body: `You're subscribed, ${sub.name}! We'll push new internship openings straight to this device.`,
+    url: manageUrl(sub),
+    tag: "ir-welcome",
+  });
+  push.verified = res.ok;
+  return res.ok
+    ? { channel: "push", status: "verified", message: "Sent a test push notification to this device." }
+    : { channel: "push", status: "failed", message: `Push notification failed: ${res.detail}` };
+}
+
 async function verifyDiscord(sub: Subscriber): Promise<SetupReport> {
   const res = await sendDiscord(sub.channels.discord!.webhookUrl, {
     username: "Internship Radar",
@@ -153,6 +178,30 @@ export async function applyChannels(
 ): Promise<SetupReport[]> {
   const settings = await getSettings();
   const reports: SetupReport[] = [];
+
+  // Web Push (phone & browser)
+  const rawPush = input.pushSubscription?.trim();
+  if (input.push) {
+    if (rawPush) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawPush);
+      } catch {
+        throw new InputError("Invalid browser push subscription data. Try enabling push notifications again.");
+      }
+      if (!isValidPushSubscription(parsed)) {
+        throw new InputError("Invalid browser push subscription. Try enabling push notifications again.");
+      }
+      if (parsed.endpoint !== sub.channels.push?.subscription.endpoint || !sub.channels.push?.verified) {
+        sub.channels.push = { subscription: parsed, verified: false };
+        reports.push(await verifyPush(sub, settings));
+      }
+    } else if (!sub.channels.push) {
+      throw new InputError("Click 'Enable push on this device' before saving push alerts.");
+    }
+  } else if (input.push === false && sub.channels.push) {
+    delete sub.channels.push;
+  }
 
   // Email
   const email = cleanEmail(input.email);
@@ -225,7 +274,7 @@ export async function createSubscriber(
 ) {
   const cleanName = name.trim().slice(0, 60);
   if (!cleanName) throw new InputError("Please tell us your name.");
-  if (!channels.email && !channels.telegram && !channels.discordWebhook && !channels.whatsappPhone) {
+  if (!channels.push && !channels.email && !channels.telegram && !channels.discordWebhook && !channels.whatsappPhone) {
     throw new InputError("Pick at least one place to get alerts.");
   }
 

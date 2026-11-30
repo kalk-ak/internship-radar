@@ -174,6 +174,7 @@ export function Board({ initial, initialQuery }: Props) {
                           )}
                           {r.sponsorship === "Does Not Offer Sponsorship" && <Tag tone="warn">No visa sponsorship</Tag>}
                           {r.sponsorship === "U.S. Citizenship is Required" && <Tag tone="warn">US citizens only</Tag>}
+                          {r.source && r.source !== "SimplifyJobs" && <Tag>via {r.source}</Tag>}
                         </div>
                       </div>
                       <div className="flex items-center justify-between gap-4 sm:flex-col sm:items-end sm:justify-center sm:gap-2">

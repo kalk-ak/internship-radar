@@ -5,12 +5,13 @@ import {
   sendDiscord,
   sendEmail,
   sendTelegram,
+  sendWebPush,
   sendWhatsAppCloud,
   type SendResult,
 } from "./channels";
 import { randomId } from "./crypto";
 import { appUrl, DELIVERY_LOG_LIMIT } from "./env";
-import { discordPayload, emailContent, instagramCaption, plainText, telegramHtml, templateParams } from "./format";
+import { discordPayload, emailContent, instagramCaption, plainText, telegramHtml, templateParams, webPushPayload } from "./format";
 import { kv } from "./kv";
 import { buildAlert, filterForPrefs, groupByCompany } from "./match";
 import { channelStatus, saveSettings, type Settings } from "./settings";
@@ -28,8 +29,11 @@ function boardUrl() {
 export async function deliver(sub: Subscriber, alert: Alert, settings: Settings): Promise<DeliveryLog[]> {
   const links = { manage: manageUrl(sub), board: boardUrl() };
   const jobs: [ChannelName, Promise<SendResult>][] = [];
-  const { email, telegram, discord, whatsapp } = sub.channels;
+  const { push, email, telegram, discord, whatsapp } = sub.channels;
 
+  if (push?.verified && push.subscription) {
+    jobs.push(["push", sendWebPush(settings, push.subscription, webPushPayload(alert, links))]);
+  }
   if (email?.verified) {
     const content = emailContent(alert, links);
     jobs.push(["email", sendEmail(settings, { to: email.address, ...content, unsubscribeUrl: links.manage })]);
@@ -53,6 +57,12 @@ export async function deliver(sub: Subscriber, alert: Alert, settings: Settings)
   }
 
   const results = await Promise.all(jobs.map(([, p]) => p));
+  // Auto-disable expired browser push endpoints (HTTP 404/410) so we don't retry dead devices.
+  const pushIdx = jobs.findIndex(([ch]) => ch === "push");
+  if (pushIdx !== -1 && !results[pushIdx].ok && results[pushIdx].expired && sub.channels.push) {
+    sub.channels.push.verified = false;
+    await saveSubscriber(sub);
+  }
   return jobs.map(([channel], i) => ({
     at: Date.now(),
     subscriberId: sub.id,
@@ -97,6 +107,7 @@ export async function notifySubscribers(roles: Role[], settings: Settings) {
 export interface InstagramCard {
   company: string;
   roles: Role[];
+  totalRoles?: number;
 }
 
 export const cardKey = (id: string) => `igcard:${id}`;
@@ -111,7 +122,11 @@ export async function broadcastInstagram(roles: Role[], settings: Settings): Pro
     const count = await kv().incr(`ig:posts:${day}`, 60 * 60 * 26);
     if (count > INSTAGRAM_POSTS_PER_DAY) break;
     const id = randomId();
-    await kv().set(cardKey(id), { company, roles: companyRoles.slice(0, 6) } satisfies InstagramCard, { ex: 60 * 60 * 48 });
+    await kv().set(
+      cardKey(id),
+      { company, roles: companyRoles.slice(0, 6), totalRoles: companyRoles.length } satisfies InstagramCard,
+      { ex: 60 * 60 * 48 },
+    );
     const res = await postInstagram(settings, `${appUrl()}/api/instagram/card/${id}`, instagramCaption(company, companyRoles, appUrl()));
     logs.push({
       at: Date.now(),
@@ -144,7 +159,23 @@ export async function maybeRefreshInstagramToken(settings: Settings) {
 export async function sampleRoles(): Promise<Role[]> {
   const feed = await kv().lrange<Role>("feed:hot", 0, 20);
   const swe = feed.filter((r) => r.swe);
-  return (swe.length ? swe : feed).slice(0, 3);
+  const picked = (swe.length ? swe : feed).slice(0, 3);
+  if (picked.length) return picked;
+  return [
+    {
+      id: "sample-test-role",
+      company: "Google",
+      title: "Software Engineering Intern",
+      url: appUrl(),
+      locations: ["Mountain View, CA"],
+      terms: ["Summer"],
+      category: "Software",
+      sponsorship: "Other",
+      postedAt: Date.now(),
+      hot: true,
+      swe: true,
+    },
+  ];
 }
 
 export async function sendTestAlert(sub: Subscriber, settings: Settings) {

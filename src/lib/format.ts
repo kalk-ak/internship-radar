@@ -64,20 +64,44 @@ export function telegramHtml(alert: Alert, links: { manage?: string; board: stri
   }
 }
 
-/** Discord webhook payload with one embed per company (max 10 embeds). */
+/** Discord webhook payload with one embed per company (max 10 embeds, <= 6000 total chars). */
 export function discordPayload(alert: Alert, links: { manage?: string; board: string }) {
+  const MAX_EMBED_CHARS = 5500;
   const groups = [...groupByCompany(alert.roles).entries()];
-  const embeds = groups.slice(0, 9).map(([company, roles]) => ({
-    title: `${roles[0].hot ? "🔥 " : ""}${company}`.slice(0, 256),
-    color: roles[0].hot ? 0xff5a1f : 0x5865f2,
-    fields: roles.slice(0, 20).map((r) => ({
-      name: r.title.slice(0, 256),
-      value: `${details(r)}\n[Apply →](${r.url})`.slice(0, 1024),
-    })),
-    timestamp: new Date(roles[0].postedAt).toISOString(),
-  }));
-  const extra = groups.length - embeds.length;
-  const footer = [extra > 0 ? `+${extra} more companies on the board` : "", links.manage ? `[Manage alerts](${links.manage})` : ""]
+  const embeds: {
+    title: string;
+    color: number;
+    fields: { name: string; value: string }[];
+    timestamp: string;
+  }[] = [];
+  let totalChars = 0;
+  let shownRoles = 0;
+
+  for (const [company, roles] of groups.slice(0, 9)) {
+    const title = `${roles[0].hot ? "🔥 " : ""}${company}`.slice(0, 256);
+    if (totalChars + title.length > MAX_EMBED_CHARS) break;
+    const fields: { name: string; value: string }[] = [];
+    let embedChars = title.length;
+    for (const r of roles.slice(0, 20)) {
+      const name = r.title.slice(0, 256);
+      const value = `${details(r)}\n[Apply →](${r.url})`.slice(0, 1024);
+      if (totalChars + embedChars + name.length + value.length > MAX_EMBED_CHARS) break;
+      fields.push({ name, value });
+      embedChars += name.length + value.length;
+    }
+    if (!fields.length) break;
+    embeds.push({
+      title,
+      color: roles[0].hot ? 0xff5a1f : 0x5865f2,
+      fields,
+      timestamp: new Date(roles[0].postedAt).toISOString(),
+    });
+    totalChars += embedChars;
+    shownRoles += fields.length;
+  }
+
+  const hiddenRoles = Math.max(0, alert.roles.length - shownRoles);
+  const footer = [hiddenRoles > 0 ? `+${hiddenRoles} more on the board (${links.board})` : "", links.manage ? `[Manage alerts](${links.manage})` : ""]
     .filter(Boolean)
     .join(" · ");
   return {
@@ -131,14 +155,35 @@ export function emailContent(alert: Alert, links: { manage?: string; board: stri
   return { subject: alert.headline, html, text: plainText(alert, links, 40) };
 }
 
-/** Single-line parameter values for WhatsApp templates (no newlines allowed). */
+/** Single-line parameter values for WhatsApp templates (no newlines/tabs or 5+ consecutive spaces). */
+function cleanTemplateParam(value: string, max: number) {
+  return value.replace(/[\r\n\t]+/g, " ").replace(/ {5,}/g, "    ").trim().slice(0, max);
+}
+
 export function templateParams(alert: Alert, board: string): string[] {
   const summary = alert.roles
     .slice(0, 5)
     .map((r) => `${r.company}: ${r.title} (${locationLabel(r)})`)
     .join(" | ");
   const more = alert.roles.length > 5 ? ` | +${alert.roles.length - 5} more` : "";
-  return [alert.headline, (summary + more).slice(0, 900), alert.roles.length === 1 ? alert.roles[0].url : board];
+  return [
+    cleanTemplateParam(alert.headline, 300),
+    cleanTemplateParam(summary + more, 900),
+    cleanTemplateParam(alert.roles.length === 1 ? alert.roles[0].url : board, 500),
+  ];
+}
+
+/** Web Push notification payload (concise mobile/desktop OS push). */
+export function webPushPayload(alert: Alert, links: { manage?: string; board: string }) {
+  const { shown, hidden } = limitRoles(alert, 3);
+  const lines = shown.map((r) => `${r.company}: ${r.title} (${locationLabel(r)})`);
+  if (hidden) lines.push(`+${hidden} more roles`);
+  return {
+    title: alert.headline.slice(0, 120),
+    body: lines.join("\n").slice(0, 240),
+    url: alert.roles.length === 1 ? alert.roles[0].url : links.board,
+    tag: `ir-${alert.companies.slice(0, 2).join("-").toLowerCase().replace(/[^a-z0-9-]+/g, "") || "alert"}`,
+  };
 }
 
 /** Instagram caption (links are not clickable on IG, so keep it scannable). */

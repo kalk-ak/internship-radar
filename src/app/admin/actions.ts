@@ -2,11 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { checkPassword, endAdminSession, rateLimit, requireAdmin, startAdminSession } from "@/lib/auth";
-import { instagramMe, telegramApi, verifyEmailLogin } from "@/lib/channels";
+import { generateVapidKeys, instagramMe, telegramApi, verifyEmailLogin, verifyWhatsAppCloud } from "@/lib/channels";
 import { runCheck } from "@/lib/checker";
 import { readChannels, readPrefs, str } from "@/lib/forms";
 import { sendTestAlert } from "@/lib/notify";
-import { getSettings, saveSettings, type Settings } from "@/lib/settings";
+import { envLocked, getSettings, saveSettings, type Settings } from "@/lib/settings";
+import { verifyAtsBoard } from "@/lib/sources/ats";
+import { SOURCE_DEFINITIONS } from "@/lib/sources/boards";
+import type { AtsKind } from "@/lib/types";
 import {
   createSubscriber,
   deleteSubscriber,
@@ -53,6 +56,105 @@ export async function runCheckAction(): Promise<FormState> {
 
 type Section = "email" | "telegram" | "whatsapp" | "instagram";
 
+function mergeSettings(current: Settings, patch: Partial<Settings>): Settings {
+  const next: Settings = { ...current };
+  for (const [k, v] of Object.entries(patch) as [keyof Settings, unknown][]) {
+    if (v === undefined) continue;
+    if (v === "" || v === null) delete next[k];
+    else (next as Record<string, unknown>)[k] = v;
+  }
+  return next;
+}
+
+export async function sendPendingEmailsAction(): Promise<FormState> {
+  await requireAdmin();
+  try {
+    const sent = await sendPendingEmailVerifications();
+    revalidatePath("/admin");
+    return sent
+      ? { ok: true, message: `Sent ${sent} confirmation email${sent === 1 ? "" : "s"}.` }
+      : { ok: false, message: "No pending email confirmations to send (or email isn't configured)." };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function generateVapidAction(): Promise<FormState> {
+  await requireAdmin();
+  try {
+    if (envLocked("vapidPublicKey") || envLocked("vapidPrivateKey")) {
+      return { ok: false, message: "VAPID keys are controlled by environment variables." };
+    }
+    const keys = generateVapidKeys();
+    await saveSettings({ vapidPublicKey: keys.publicKey, vapidPrivateKey: keys.privateKey });
+    revalidatePath("/admin");
+    revalidatePath("/");
+    return { ok: true, message: "Generated Web Push VAPID keys. Phone & browser push alerts are now live." };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+const VALID_SOURCE_IDS = new Set(SOURCE_DEFINITIONS.map((s) => s.id));
+const VALID_ATS_KINDS = new Set<AtsKind>(["greenhouse", "ashby", "lever", "smartrecruiters", "workday"]);
+
+export async function toggleSourceAction(sourceId: string): Promise<FormState> {
+  await requireAdmin();
+  if (!VALID_SOURCE_IDS.has(sourceId)) return { ok: false, message: "Unknown source." };
+  try {
+    const settings = await getSettings();
+    const disabled = new Set(settings.disabledSources ?? []);
+    const willEnable = disabled.has(sourceId);
+    if (willEnable) disabled.delete(sourceId);
+    else disabled.add(sourceId);
+    await saveSettings({ disabledSources: [...disabled] });
+    revalidatePath("/admin");
+    return { ok: true, message: `${willEnable ? "Enabled" : "Disabled"} ${sourceId}.` };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function addCustomBoardAction(_prev: FormState, form: FormData): Promise<FormState> {
+  await requireAdmin();
+  const kind = (str(form, "kind") ?? "").trim() as AtsKind;
+  const company = (str(form, "company") ?? "").trim().slice(0, 80);
+  const slug = (str(form, "slug") ?? "").trim().slice(0, 160);
+  if (!VALID_ATS_KINDS.has(kind)) return { ok: false, message: "Choose a valid ATS provider." };
+  if (!company || !slug) return { ok: false, message: "Enter both the company name and ATS slug." };
+  try {
+    const check = await verifyAtsBoard({ kind, company, slug });
+    if (!check.ok) return { ok: false, message: check.detail };
+    const settings = await getSettings();
+    const existing = settings.customBoards ?? [];
+    const next = [
+      ...existing.filter((b) => !(b.kind === kind && b.slug.toLowerCase() === slug.toLowerCase())),
+      { kind, company, slug },
+    ];
+    await saveSettings({ customBoards: next });
+    revalidatePath("/admin");
+    return {
+      ok: true,
+      message: `Added ${company} (${kind}: ${slug}, ${check.totalJobs} live jobs). It will be scraped on the next check.`,
+    };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function removeCustomBoardAction(kind: AtsKind, slug: string): Promise<FormState> {
+  await requireAdmin();
+  try {
+    const settings = await getSettings();
+    const next = (settings.customBoards ?? []).filter((b) => !(b.kind === kind && b.slug === slug));
+    await saveSettings({ customBoards: next });
+    revalidatePath("/admin");
+    return { ok: true, message: `Removed ${slug}.` };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
 export async function saveChannelSettingsAction(section: Section, _prev: FormState, form: FormData): Promise<FormState> {
   await requireAdmin();
   const val = (k: string) => str(form, k)?.trim();
@@ -65,16 +167,17 @@ export async function saveChannelSettingsAction(section: Section, _prev: FormSta
       patch = clear
         ? { emailUser: "", emailPassword: "", smtpHost: "", smtpPort: "", emailFrom: "" }
         : { emailUser: val("emailUser"), emailPassword: val("emailPassword") || undefined, smtpHost: val("smtpHost") ?? "", smtpPort: val("smtpPort") ?? "", emailFrom: val("emailFrom") ?? "" };
+      const merged = clear ? {} : mergeSettings(await getSettings(), patch);
       if (!clear) {
         // Test the login before saving, so a wrong app password shows up now, not at the first alert.
-        const login = await verifyEmailLogin({ ...(await getSettings()), ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined && v !== "")) });
+        const login = await verifyEmailLogin(merged);
         if (!login.ok) return { ok: false, message: login.detail };
       }
       await saveSettings(patch);
       if (!clear) {
-        const notes = ["Saved. Gmail accepted the login."];
-        if (form.get("subscribeSelf") === "on" && patch.emailUser) {
-          const address = patch.emailUser.toLowerCase();
+        const notes = ["Saved. SMTP server accepted the login."];
+        if (form.get("subscribeSelf") === "on" && merged.emailUser) {
+          const address = merged.emailUser.toLowerCase();
           const existing = await markEmailVerified(address);
           const created = existing
             ? null
@@ -94,7 +197,6 @@ export async function saveChannelSettingsAction(section: Section, _prev: FormSta
       } else {
         const token = val("telegramBotToken") || (await getSettings()).telegramBotToken;
         if (!token) return { ok: false, message: "Paste the bot token from @BotFather." };
-        await saveSettings({ telegramBotToken: token });
         const username = await connectTelegramBot(token);
         message = `Connected @${username}. The webhook points at this site.`;
       }
@@ -103,6 +205,12 @@ export async function saveChannelSettingsAction(section: Section, _prev: FormSta
       patch = clear
         ? { whatsappToken: "", whatsappPhoneNumberId: "", whatsappTemplate: "", whatsappTemplateLang: "" }
         : { whatsappToken: val("whatsappToken") || undefined, whatsappPhoneNumberId: val("whatsappPhoneNumberId"), whatsappTemplate: val("whatsappTemplate") ?? "", whatsappTemplateLang: val("whatsappTemplateLang") ?? "" };
+      if (!clear) {
+        const merged = mergeSettings(await getSettings(), patch);
+        const check = await verifyWhatsAppCloud(merged);
+        if (!check.ok) return { ok: false, message: check.detail };
+        if (check.detail) message = `Connected WhatsApp Cloud (${check.detail}).`;
+      }
       await saveSettings(patch);
     }
     if (section === "instagram") {
@@ -112,7 +220,7 @@ export async function saveChannelSettingsAction(section: Section, _prev: FormSta
         const token = val("instagramToken") || (await getSettings()).instagramToken;
         if (!token) return { ok: false, message: "Paste a long-lived Instagram access token." };
         const me = await instagramMe(token);
-        await saveSettings({ instagramToken: token, instagramUserId: me.user_id, instagramUsername: me.username, instagramTokenRefreshedAt: Date.now() });
+        await saveSettings({ instagramToken: token, instagramUserId: me.user_id || me.id, instagramUsername: me.username, instagramTokenRefreshedAt: Date.now() });
         message = `Connected @${me.username}. Hot SWE drops will be posted there.`;
       }
     }

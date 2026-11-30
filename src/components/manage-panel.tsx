@@ -18,7 +18,7 @@ export function ManageForm({
   action: Bound;
   config: ChannelConfig;
   defaults: FieldDefaults;
-  statuses: Partial<Record<"email" | "telegram" | "discord" | "whatsapp", boolean>>;
+  statuses: Partial<Record<"push" | "email" | "telegram" | "discord" | "whatsapp", boolean>>;
 }) {
   const [state, formAction, pending] = useActionState(action, { ok: false });
   return (

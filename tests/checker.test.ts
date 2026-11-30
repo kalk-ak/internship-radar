@@ -83,4 +83,27 @@ describe("runCheck", () => {
     const log = await runCheck("test");
     expect(log.skipped).toBeTruthy();
   });
+
+  it("sends a test alert even when feed:hot is empty", async () => {
+    const { sendTestAlert } = await import("../src/lib/notify");
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "1" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const logs = await sendTestAlert(
+      {
+        id: "sub1",
+        name: "Alex",
+        createdAt: Date.now(),
+        manageToken: "a".repeat(32),
+        prefs: { categories: ["Software"], hotOnly: true, watch: [] },
+        channels: { discord: { webhookUrl: "https://discord.com/api/webhooks/123456789/abcdefghijklmnopqrstuvwxyz", verified: true } },
+        paused: false,
+        alertsSent: 0,
+      },
+      {},
+    );
+    expect(logs).toHaveLength(1);
+    expect(logs[0].ok).toBe(true);
+    expect(logs[0].channel).toBe("discord");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
 });

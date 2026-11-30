@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
-import { AddSubscriberForm, Field, LoginForm, SettingsForm } from "@/components/admin-forms";
+import { AddSubscriberForm, adminInput, Field, LoginForm, SettingsForm } from "@/components/admin-forms";
 import { ActionButton } from "@/components/manage-panel";
 import { Wordmark } from "@/components/site-chrome";
 import { StatusChip } from "@/components/subscription-fields";
@@ -15,16 +15,22 @@ import { DELIVERIES } from "@/lib/notify";
 import { publicChannelConfig } from "@/lib/public-config";
 import { channelStatus, envLocked, getSettings } from "@/lib/settings";
 import { repoUrl } from "@/lib/simplify";
+import { BUILTIN_ATS_BOARDS, SOURCE_DEFINITIONS } from "@/lib/sources/boards";
 import { listSubscribers, manageUrl } from "@/lib/subscribers";
 import type { DeliveryLog } from "@/lib/types";
 import {
+  addCustomBoardAction,
   adminAddSubscriberAction,
   adminSubscriberAction,
+  generateVapidAction,
   loginAction,
   logoutAction,
+  removeCustomBoardAction,
   runCheckAction,
   saveChannelSettingsAction,
   saveCompaniesAction,
+  sendPendingEmailsAction,
+  toggleSourceAction,
 } from "./actions";
 
 export const metadata: Metadata = { title: "Admin", robots: { index: false } };
@@ -32,6 +38,7 @@ export const maxDuration = 60;
 
 const SECTIONS = [
   ["status", "Status"],
+  ["sources", "Sources"],
   ["channels", "Channels"],
   ["subscribers", "Subscribers"],
   ["activity", "Activity"],
@@ -81,11 +88,15 @@ async function Dashboard() {
   const ready = channelStatus(settings);
   const saved = (v?: string) => (v ? "Saved. Leave blank to keep it" : undefined);
   const channelCounts = {
+    push: subs.filter((s) => s.channels.push?.verified).length,
     email: subs.filter((s) => s.channels.email?.verified).length,
     telegram: subs.filter((s) => s.channels.telegram?.verified).length,
     discord: subs.filter((s) => s.channels.discord?.verified).length,
     whatsapp: subs.filter((s) => s.channels.whatsapp?.verified).length,
   };
+  const pendingEmails = subs.filter((s) => s.channels.email && !s.channels.email.verified).length;
+  const disabledSources = new Set(settings.disabledSources ?? []);
+  const customBoards = settings.customBoards ?? [];
 
   return (
     <>
@@ -127,11 +138,143 @@ async function Dashboard() {
       </Section>
 
       <Section
+        id="sources"
+        title="Sources"
+        intro={`Watches SimplifyJobs, ${BUILTIN_ATS_BOARDS.length} built-in direct company ATS boards (Greenhouse, Ashby, Lever, SmartRecruiters), Amazon, Atlassian, Vansh & Ouckah, SpeedyApply and Jobright, deduplicated across sources.`}
+      >
+        <div className="overflow-x-auto rounded-xl border border-rule bg-panel">
+          <table className="w-full min-w-[44rem] text-left text-sm">
+            <thead className="border-b border-rule text-muted">
+              <tr>
+                <th className="px-4 py-3 font-medium">Source</th>
+                <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 font-medium">Open roles</th>
+                <th className="px-4 py-3 font-medium">Last check</th>
+                <th className="px-4 py-3 font-medium">Toggle</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-rule">
+              {SOURCE_DEFINITIONS.map((def) => {
+                const health = state.sources?.[def.id];
+                const isDisabled = disabledSources.has(def.id);
+                const statusLabel = isDisabled
+                  ? "Disabled"
+                  : health?.error
+                    ? "Error"
+                    : health?.lastSuccessAt
+                      ? "Active"
+                      : "Pending";
+                const statusCls = isDisabled
+                  ? "bg-wash text-muted"
+                  : health?.error
+                    ? "bg-bad-wash text-bad"
+                    : health?.lastSuccessAt
+                      ? "bg-ok-wash text-ok"
+                      : "bg-hot-wash text-hot-text";
+                return (
+                  <tr key={def.id} className={isDisabled ? "opacity-60" : ""}>
+                    <td className="px-4 py-3">
+                      <div className="font-semibold">{def.label}</div>
+                      <div className="text-xs text-muted">{health?.repo ? `${def.description} (${health.repo})` : def.description}</div>
+                      {health?.error && <div className="mt-1 text-xs text-bad">{health.error}</div>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${statusCls}`}>{statusLabel}</span>
+                    </td>
+                    <td className="px-4 py-3 tabular-nums">
+                      {health ? health.openRoles.toLocaleString() : "—"}
+                      {health && health.newRoles > 0 && <span className="ml-1.5 text-xs text-ok">(+{health.newRoles})</span>}
+                    </td>
+                    <td className="px-4 py-3 text-muted">
+                      {health?.lastRunAt ? (
+                        <>
+                          <TimeAgo at={health.lastRunAt} colored={false} />{" "}
+                          <span className="tabular-nums text-xs">({(health.durationMs / 1000).toFixed(1)}s)</span>
+                        </>
+                      ) : (
+                        "Not run yet"
+                      )}
+                    </td>
+                    <td className="w-36 px-4 py-3">
+                      <ActionButton action={toggleSourceAction.bind(null, def.id)}>
+                        {isDisabled ? "Enable" : "Disable"}
+                      </ActionButton>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="mt-6 grid gap-4 lg:grid-cols-2">
+          <div className="rounded-xl border border-rule bg-panel p-5">
+            <h3 className="mb-2 font-semibold">Add custom company ATS board</h3>
+            <p className="mb-4 text-sm text-muted">
+              Track any extra company directly from its Greenhouse, Ashby, Lever, SmartRecruiters or Workday board. We verify the endpoint live before saving.
+            </p>
+            <SettingsForm action={addCustomBoardAction} submitLabel="Verify & add board">
+              <div>
+                <label htmlFor="kind" className="mb-1 block text-sm font-semibold">ATS provider</label>
+                <select id="kind" name="kind" defaultValue="greenhouse" className={adminInput}>
+                  <option value="greenhouse">Greenhouse (boards.greenhouse.io/SLUG)</option>
+                  <option value="ashby">Ashby (jobs.ashbyhq.com/SLUG)</option>
+                  <option value="lever">Lever (jobs.lever.co/SLUG)</option>
+                  <option value="smartrecruiters">SmartRecruiters (jobs.smartrecruiters.com/SLUG)</option>
+                  <option value="workday">Workday (host|tenant|site)</option>
+                </select>
+              </div>
+              <Field label="Company name" name="company" placeholder="e.g. Linear" />
+              <Field label="Board slug" name="slug" placeholder="e.g. linear" />
+            </SettingsForm>
+          </div>
+          <div className="rounded-xl border border-rule bg-panel p-5">
+            <h3 className="mb-2 font-semibold">Custom boards ({customBoards.length})</h3>
+            {customBoards.length === 0 ? (
+              <p className="text-sm text-muted">
+                No custom boards added yet. The {BUILTIN_ATS_BOARDS.length} built-in boards already cover FAANG+, top AI labs and top quant firms.
+              </p>
+            ) : (
+              <ul className="divide-y divide-rule text-sm">
+                {customBoards.map((b) => (
+                  <li key={`${b.kind}:${b.slug}`} className="flex items-center justify-between gap-3 py-2.5">
+                    <div>
+                      <span className="font-semibold">{b.company}</span>{" "}
+                      <span className="text-muted">({b.kind}: {b.slug})</span>
+                    </div>
+                    <div className="w-28 shrink-0">
+                      <ActionButton action={removeCustomBoardAction.bind(null, b.kind, b.slug)} tone="danger">
+                        Remove
+                      </ActionButton>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </Section>
+
+      <Section
         id="channels"
         title="Channels"
-        intro="Credentials are stored encrypted in Redis. Environment variables override them. Discord needs nothing here: subscribers paste their own webhook."
+        intro="Credentials are stored encrypted in Redis. Environment variables override them. Push and Discord need no third-party accounts."
       >
         <div className="grid gap-4 lg:grid-cols-2">
+          <Panel title="Push notifications (Phone & Browser)" ready={ready.push}>
+            <p className="mb-3 text-sm text-muted">
+              Free native OS push notifications on Android, desktop browsers, and iPhone/iPad (PWA). Uses self-hosted VAPID keys with zero external API accounts.
+            </p>
+            {ready.push ? (
+              <p className="text-sm text-ok">
+                Active {envLocked("vapidPublicKey") ? "(configured via environment variables)" : "(VAPID keys stored encrypted in Redis)"}.
+              </p>
+            ) : (
+              <div className="max-w-xs">
+                <ActionButton action={generateVapidAction}>Enable Web Push (generate keys)</ActionButton>
+              </div>
+            )}
+          </Panel>
           <Panel title="Email (Gmail)" ready={ready.email}>
             <p className="mb-3 text-sm text-muted">
               Turn on 2-Step Verification for the Gmail account, then create an app password at{" "}
@@ -156,6 +299,13 @@ async function Dashboard() {
                 Also subscribe this address to hot SWE alerts
               </label>
             </SettingsForm>
+            {ready.email && pendingEmails > 0 && (
+              <div className="mt-4 border-t border-rule pt-4">
+                <ActionButton action={sendPendingEmailsAction}>
+                  Send confirmation emails ({pendingEmails} waiting)
+                </ActionButton>
+              </div>
+            )}
           </Panel>
 
           <Panel title={settings.telegramBotUsername ? `Telegram (@${settings.telegramBotUsername})` : "Telegram"} ready={ready.telegram}>
@@ -201,7 +351,7 @@ async function Dashboard() {
       <Section
         id="subscribers"
         title="Subscribers"
-        intro={`${subs.length} total. Confirmed channels: ${channelCounts.email} email, ${channelCounts.telegram} Telegram, ${channelCounts.discord} Discord, ${channelCounts.whatsapp} WhatsApp.`}
+        intro={`${subs.length} total. Confirmed channels: ${channelCounts.push} push, ${channelCounts.email} email, ${channelCounts.telegram} Telegram, ${channelCounts.discord} Discord, ${channelCounts.whatsapp} WhatsApp.`}
       >
         <details className="mb-6 rounded-xl border border-rule bg-panel p-5">
           <summary className="cursor-pointer font-semibold">Add a subscriber</summary>

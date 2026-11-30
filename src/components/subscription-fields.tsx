@@ -4,6 +4,8 @@ import { useState, type ReactNode } from "react";
 import { CATEGORIES, type Category, type Prefs } from "@/lib/types";
 
 export interface ChannelConfig {
+  pushReady: boolean;
+  vapidPublicKey?: string;
   emailReady: boolean;
   telegramReady: boolean;
   whatsappCloud: boolean;
@@ -12,6 +14,7 @@ export interface ChannelConfig {
 
 export interface FieldDefaults {
   name?: string;
+  hasPush?: boolean;
   email?: string;
   telegram?: boolean;
   discordWebhook?: string;
@@ -31,8 +34,92 @@ const CATEGORY_TEXT: Record<Category, string> = {
 const inputClass =
   "w-full rounded-lg border border-rule-strong bg-paper px-3.5 py-2.5 text-[0.95rem] text-ink focus:border-accent focus:outline-none";
 
-function Icon({ name }: { name: "email" | "telegram" | "discord" | "whatsapp" }) {
+function urlBase64ToUint8Array(base64String: string) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  const arr = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+  return arr;
+}
+
+function PushSetup({ vapidPublicKey, hasExisting }: { vapidPublicKey?: string; hasExisting?: boolean }) {
+  const [subJson, setSubJson] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function enablePush() {
+    if (!vapidPublicKey) {
+      setNote({ ok: false, text: "Push notifications are not configured on this server yet." });
+      return;
+    }
+    if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      setNote({
+        ok: false,
+        text: isIos
+          ? "On iPhone/iPad: tap Share → Add to Home Screen, then open Internship Radar from your Home Screen to enable push alerts."
+          : "This browser does not support Web Push notifications. Try Chrome, Edge, Firefox, or Safari.",
+      });
+      return;
+    }
+    setBusy(true);
+    setNote(null);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setNote({ ok: false, text: "Notification permission was denied. Allow notifications in your browser settings and try again." });
+        return;
+      }
+      const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+        });
+      }
+      setSubJson(JSON.stringify(sub.toJSON()));
+      setNote({ ok: true, text: "This device is ready for push alerts. Submit the form below to finish." });
+    } catch (err) {
+      setNote({ ok: false, text: err instanceof Error ? err.message : "Could not enable push notifications." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <input type="hidden" name="pushSubscription" value={subJson} />
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={enablePush}
+          disabled={busy || !vapidPublicKey}
+          className="rounded-lg border border-rule-strong bg-paper px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:border-accent hover:text-accent disabled:opacity-60"
+        >
+          {busy
+            ? "Requesting permission…"
+            : subJson
+              ? "Device ready ✓"
+              : hasExisting
+                ? "Switch to this device"
+                : "Enable push on this device"}
+        </button>
+        {hasExisting && !subJson && <span className="text-xs text-muted">Already connected on a saved device.</span>}
+      </div>
+      {note && <p className={`text-sm ${note.ok ? "text-ok" : "text-bad"}`}>{note.text}</p>}
+      <p className="text-xs text-muted">
+        Works on Android, desktop browsers, and iPhone/iPad (after tapping Share → Add to Home Screen).
+      </p>
+    </div>
+  );
+}
+
+function Icon({ name }: { name: "push" | "email" | "telegram" | "discord" | "whatsapp" }) {
   const paths = {
+    push: <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9ZM13.73 21a2 2 0 0 1-3.46 0" />,
     email: <path d="M3 6.5 12 13l9-6.5M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z" />,
     telegram: <path d="m21 4-18 7.2 6 2.3M21 4l-3.2 16-8.3-6.5M21 4 9.5 13.5v5.5l3-3.4" />,
     discord: <path d="M8 15.5c2.6 1.2 5.4 1.2 8 0M9 11.5h.01M15 11.5h.01M7.5 6.5C9 5.8 10.5 5.5 12 5.5s3 .3 4.5 1c1.6 2.3 2.6 5 2.9 8.3-1.3 1.1-2.7 1.9-4.2 2.4l-1-1.7M7.5 6.5C5.9 8.8 4.9 11.5 4.6 14.8c1.3 1.1 2.7 1.9 4.2 2.4l1-1.7" />,
@@ -55,7 +142,7 @@ function ChannelRow({
   children,
 }: {
   id: string;
-  icon: "email" | "telegram" | "discord" | "whatsapp";
+  icon: "push" | "email" | "telegram" | "discord" | "whatsapp";
   title: string;
   hint: string;
   defaultOn: boolean;
@@ -103,7 +190,7 @@ export function SubscriptionFields({
 }: {
   config: ChannelConfig;
   defaults?: FieldDefaults;
-  statuses?: Partial<Record<"email" | "telegram" | "discord" | "whatsapp", boolean>>;
+  statuses?: Partial<Record<"push" | "email" | "telegram" | "discord" | "whatsapp", boolean>>;
   showName?: boolean;
 }) {
   const prefs = defaults.prefs ?? { categories: ["Software"], hotOnly: true, watch: [] };
@@ -137,12 +224,25 @@ export function SubscriptionFields({
         <legend className="mb-1 font-semibold text-ink">{step(2, "Where should we send alerts?")}</legend>
         <p className={`mb-3 text-sm text-muted ${showName ? "pl-9" : ""}`}>Pick one or more.</p>
         <div className="space-y-2.5">
+          {config.pushReady && (
+            <ChannelRow
+              id="push"
+              icon="push"
+              title="Push notifications (Phone & Browser)"
+              hint="Instant on-the-go notifications straight to your phone or laptop. No external app needed."
+              defaultOn={Boolean(defaults.hasPush) || (!statuses && config.pushReady)}
+              status={chip("push")}
+            >
+              <PushSetup vapidPublicKey={config.vapidPublicKey} hasExisting={defaults.hasPush} />
+            </ChannelRow>
+          )}
+
           <ChannelRow
             id="email"
             icon="email"
             title="Email"
             hint={config.emailReady ? "We'll email you a link to confirm your address." : "We'll confirm your address once email alerts are switched on."}
-            defaultOn={Boolean(defaults.email) || !statuses}
+            defaultOn={Boolean(defaults.email) || (!statuses && !config.pushReady)}
             status={chip("email")}
           >
             <input name="email" type="email" defaultValue={defaults.email} autoComplete="email" placeholder="you@school.edu" aria-label="Email address" className={inputClass} />

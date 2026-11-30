@@ -25,8 +25,8 @@ async function Counts() {
 }
 
 const STEPS = [
-  { title: "Choose where to get alerts", body: "Email, Telegram, Discord or WhatsApp. Pick one or several." },
-  { title: "We watch for new roles", body: "Every 5 minutes we check for new internships at about 100 top companies." },
+  { title: "Choose where to get alerts", body: "Phone push, Email, Telegram, Discord or WhatsApp. Pick one or several." },
+  { title: "We watch 80+ career sites directly", body: "Every 5 minutes we check Greenhouse, Ashby, Lever, Amazon, SimplifyJobs and more." },
   { title: "Apply before the rush", body: "You get a message with direct apply links as soon as a role opens." },
 ];
 

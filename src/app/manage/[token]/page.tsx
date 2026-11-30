@@ -32,9 +32,10 @@ async function Manage({ params, searchParams }: PageProps<"/manage/[token]">) {
   }
 
   const [config, settings] = await Promise.all([publicChannelConfig(), getSettings()]);
-  const { email, telegram, discord, whatsapp } = sub.channels;
+  const { push, email, telegram, discord, whatsapp } = sub.channels;
   const tgUrl = telegram && !telegram.verified ? telegramStartUrl(sub, settings.telegramBotUsername) : null;
   const statuses = {
+    ...(push && { push: push.verified }),
     ...(email && { email: email.verified }),
     ...(telegram && { telegram: telegram.verified }),
     ...(discord && { discord: discord.verified }),
@@ -76,6 +77,7 @@ async function Manage({ params, searchParams }: PageProps<"/manage/[token]">) {
             statuses={statuses}
             defaults={{
               name: sub.name,
+              hasPush: Boolean(push),
               email: email?.address,
               telegram: Boolean(telegram),
               discordWebhook: discord?.webhookUrl,

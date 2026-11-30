@@ -15,6 +15,7 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/instagram/c
   if (!card) return new Response("Not found", { status: 404 });
 
   const roles = card.roles.slice(0, 5);
+  const roleCount = card.totalRoles ?? card.roles.length;
   const png = new ImageResponse(
     (
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: "#0a0d14", color: "#e7eaf3", padding: 80, fontFamily: "sans-serif" }}>
@@ -25,7 +26,7 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/instagram/c
         <div style={{ display: "flex", flexDirection: "column", marginTop: 70 }}>
           <div style={{ fontSize: 120, fontWeight: 800, lineHeight: 1.02, letterSpacing: -3 }}>{card.company}</div>
           <div style={{ fontSize: 54, color: "#b4bccf", marginTop: 18 }}>
-            just opened {card.roles.length} internship role{card.roles.length === 1 ? "" : "s"}
+            just opened {roleCount} internship role{roleCount === 1 ? "" : "s"}
           </div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", marginTop: 70, gap: 26 }}>

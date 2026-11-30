@@ -27,7 +27,7 @@ export async function connectTelegramBot(token: string) {
       { command: "stop", description: "Stop Telegram alerts" },
     ],
   });
-  await saveSettings({ telegramBotUsername: me.username });
+  await saveSettings({ telegramBotToken: token, telegramBotUsername: me.username });
   return me.username;
 }
 
@@ -53,7 +53,7 @@ export async function handleTelegramUpdate(update: TelegramUpdate, settings: Set
     });
 
   const [command, arg] = msg.text.trim().split(/\s+/, 2);
-  switch (command.split("@")[0]) {
+  switch (command.split("@")[0].toLowerCase()) {
     case "/start": {
       if (arg) {
         const sub = await linkTelegram(arg, chatId, msg.from?.username);

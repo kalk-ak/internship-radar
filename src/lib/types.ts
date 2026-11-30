@@ -41,6 +41,29 @@ export interface Role {
   postedAt: number; // epoch ms
   hot: boolean;
   swe: boolean;
+  source?: string;
+}
+
+export type AtsKind = "greenhouse" | "ashby" | "lever" | "smartrecruiters" | "workday";
+
+export interface AtsBoard {
+  kind: AtsKind;
+  slug: string; // board slug, or for workday: "host|tenant|site"
+  company: string;
+}
+
+export interface SourceHealth {
+  id: string;
+  label: string;
+  lastRunAt: number;
+  lastSuccessAt?: number;
+  openRoles: number;
+  newRoles: number;
+  durationMs: number;
+  error?: string;
+  etag?: string;
+  repo?: string;
+  baselined?: boolean;
 }
 
 export interface Prefs {
@@ -75,7 +98,21 @@ export interface WhatsAppChannel {
   verified: boolean;
 }
 
+export interface PushSubscriptionData {
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+}
+
+export interface PushChannel {
+  subscription: PushSubscriptionData;
+  verified: boolean;
+}
+
 export interface Channels {
+  push?: PushChannel;
   email?: EmailChannel;
   telegram?: TelegramChannel;
   discord?: DiscordChannel;
@@ -83,7 +120,7 @@ export interface Channels {
 }
 
 export type ChannelName = keyof Channels;
-export const CHANNEL_NAMES: ChannelName[] = ["email", "telegram", "discord", "whatsapp"];
+export const CHANNEL_NAMES: ChannelName[] = ["push", "email", "telegram", "discord", "whatsapp"];
 
 export interface Subscriber {
   id: string;
@@ -109,6 +146,7 @@ export interface CheckState {
   lastError?: string;
   lastErrorAt?: number;
   runs?: number;
+  sources?: Record<string, SourceHealth>;
 }
 
 export interface BoardSnapshot {
