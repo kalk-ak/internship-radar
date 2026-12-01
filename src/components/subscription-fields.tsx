@@ -8,6 +8,7 @@ export interface ChannelConfig {
   vapidPublicKey?: string;
   emailReady: boolean;
   telegramReady: boolean;
+  telegramBotUsername?: string;
   whatsappCloud: boolean;
   instagramHandle?: string;
 }
@@ -175,7 +176,7 @@ function NtfySetup({ defaultTopic }: { defaultTopic?: string }) {
   );
 }
 
-function Icon({ name }: { name: "push" | "ntfy" | "email" | "telegram" | "discord" | "whatsapp" }) {
+function Icon({ name }: { name: "push" | "ntfy" | "email" | "telegram" | "discord" | "whatsapp" | "instagram" }) {
   const paths = {
     push: <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9ZM13.73 21a2 2 0 0 1-3.46 0" />,
     ntfy: <path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm5 14h.01" />,
@@ -183,6 +184,13 @@ function Icon({ name }: { name: "push" | "ntfy" | "email" | "telegram" | "discor
     telegram: <path d="m21 4-18 7.2 6 2.3M21 4l-3.2 16-8.3-6.5M21 4 9.5 13.5v5.5l3-3.4" />,
     discord: <path d="M8 15.5c2.6 1.2 5.4 1.2 8 0M9 11.5h.01M15 11.5h.01M7.5 6.5C9 5.8 10.5 5.5 12 5.5s3 .3 4.5 1c1.6 2.3 2.6 5 2.9 8.3-1.3 1.1-2.7 1.9-4.2 2.4l-1-1.7M7.5 6.5C5.9 8.8 4.9 11.5 4.6 14.8c1.3 1.1 2.7 1.9 4.2 2.4l1-1.7" />,
     whatsapp: <path d="M4 20l1.3-3.9A8 8 0 1 1 8 18.8L4 20Zm5-11.5c0 3.5 3 6.5 6.5 6.5l1-1.6-2.1-1-1 .9a5 5 0 0 1-2.7-2.7l.9-1-1-2.1L9 8.5Z" />,
+    instagram: (
+      <>
+        <rect x="3" y="3" width="18" height="18" rx="5" />
+        <circle cx="12" cy="12" r="4" />
+        <path d="M17.5 6.5h.01" />
+      </>
+    ),
   };
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0" aria-hidden>
@@ -283,13 +291,24 @@ export function SubscriptionFields({
         <legend className="mb-1 font-semibold text-ink">{step(2, "Where should we send alerts?")}</legend>
         <p className={`mb-3 text-sm text-muted ${showName ? "pl-9" : ""}`}>Pick one or more.</p>
         <div className="space-y-2.5">
+          <ChannelRow
+            id="email"
+            icon="email"
+            title="Email"
+            hint={config.emailReady ? "We'll email you a link to confirm your address." : "We'll confirm your address once email alerts are switched on."}
+            defaultOn={Boolean(defaults.email) || (!statuses && config.emailReady)}
+            status={chip("email")}
+          >
+            <input name="email" type="email" defaultValue={defaults.email} autoComplete="email" placeholder="you@school.edu" aria-label="Email address" className={inputClass} />
+          </ChannelRow>
+
           {config.pushReady && (
             <ChannelRow
               id="push"
               icon="push"
               title="Push notifications (Phone & Browser)"
               hint="Instant on-the-go notifications straight to your phone or laptop. No external app needed."
-              defaultOn={Boolean(defaults.hasPush) || (!statuses && config.pushReady)}
+              defaultOn={Boolean(defaults.hasPush)}
               status={chip("push")}
             >
               <PushSetup vapidPublicKey={config.vapidPublicKey} hasExisting={defaults.hasPush} />
@@ -308,24 +327,28 @@ export function SubscriptionFields({
           </ChannelRow>
 
           <ChannelRow
-            id="email"
-            icon="email"
-            title="Email"
-            hint={config.emailReady ? "We'll email you a link to confirm your address." : "We'll confirm your address once email alerts are switched on."}
-            defaultOn={Boolean(defaults.email) || (!statuses && !config.pushReady)}
-            status={chip("email")}
-          >
-            <input name="email" type="email" defaultValue={defaults.email} autoComplete="email" placeholder="you@school.edu" aria-label="Email address" className={inputClass} />
-          </ChannelRow>
-
-          <ChannelRow
             id="telegram"
             icon="telegram"
-            title="Telegram"
-            hint={config.telegramReady ? "After you save, tap the link to open our bot and press Start." : "Coming soon. Tick it now and we'll connect you once it's ready."}
+            title={config.telegramBotUsername ? `Telegram (@${config.telegramBotUsername})` : "Telegram"}
+            hint={config.telegramReady ? "After you save, tap Open Telegram and press Start to link your chat." : "Coming soon. Tick it now and we'll connect you once it's ready."}
             defaultOn={Boolean(defaults.telegram)}
             status={chip("telegram")}
-          />
+          >
+            {config.telegramBotUsername && (
+              <p className="text-sm text-muted">
+                Bot:{" "}
+                <a
+                  href={`https://t.me/${config.telegramBotUsername}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-ink underline underline-offset-2"
+                >
+                  t.me/{config.telegramBotUsername}
+                </a>{" "}
+                (supports <code>/latest</code>, <code>/status</code>, and <code>/stop</code>). Submit this form to get your personal Start link.
+              </p>
+            )}
+          </ChannelRow>
 
           <ChannelRow
             id="discord"
@@ -372,13 +395,27 @@ export function SubscriptionFields({
           </ChannelRow>
         </div>
         {config.instagramHandle && (
-          <p className="mt-3 text-sm text-muted">
-            On Instagram? Follow{" "}
-            <a href={`https://instagram.com/${config.instagramHandle}`} target="_blank" rel="noopener noreferrer" className="font-semibold text-ink underline underline-offset-2">
-              @{config.instagramHandle}
-            </a>{" "}
-            to see new roles in your feed.
-          </p>
+          <div className="mt-3 flex flex-col gap-3 rounded-xl border border-rule bg-paper/40 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 text-accent">
+                <Icon name="instagram" />
+              </span>
+              <div>
+                <p className="font-semibold text-ink">Instagram (@{config.instagramHandle})</p>
+                <p className="text-sm text-muted">
+                  Hot SWE drops are auto-posted as cards to our Instagram feed — follow to see them without signing up.
+                </p>
+              </div>
+            </div>
+            <a
+              href={`https://instagram.com/${config.instagramHandle}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-fit shrink-0 rounded-lg border border-rule-strong bg-panel px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:border-accent hover:text-accent"
+            >
+              Follow @{config.instagramHandle} ↗
+            </a>
+          </div>
         )}
       </fieldset>
 

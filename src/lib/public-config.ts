@@ -9,6 +9,7 @@ export async function publicChannelConfig(): Promise<ChannelConfig> {
     vapidPublicKey: status.push ? s.vapidPublicKey : undefined,
     emailReady: status.email,
     telegramReady: status.telegram && Boolean(s.telegramBotUsername),
+    telegramBotUsername: status.telegram ? s.telegramBotUsername : undefined,
     whatsappCloud: status.whatsappCloud,
     instagramHandle: status.instagram ? s.instagramUsername : undefined,
   };

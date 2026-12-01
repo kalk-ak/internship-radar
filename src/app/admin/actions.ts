@@ -226,6 +226,7 @@ export async function saveChannelSettingsAction(section: Section, _prev: FormSta
       }
     }
     revalidatePath("/admin");
+    revalidatePath("/");
     return { ok: true, message: clear ? "Removed." : message };
   } catch (err) {
     return fail(err);

@@ -11,6 +11,48 @@ import { publicChannelConfig } from "@/lib/public-config";
 
 export const metadata: Metadata = { alternates: { canonical: "/" } };
 
+async function ConnectedChannelsBar() {
+  await connection();
+  const c = await publicChannelConfig();
+  const pill =
+    "inline-flex items-center gap-1.5 rounded-full border border-rule bg-panel px-3 py-1 text-xs font-medium text-ink-soft transition-colors hover:border-accent hover:text-ink";
+  const dot = <span className="h-1.5 w-1.5 rounded-full bg-ok" aria-hidden />;
+  return (
+    <div className="flex flex-wrap items-center gap-2" aria-label="Available alert channels">
+      <span className="text-xs font-medium text-muted">Live channels:</span>
+      {c.emailReady && (
+        <a href="#alerts" className={pill}>
+          {dot} Email
+        </a>
+      )}
+      {c.telegramReady && c.telegramBotUsername && (
+        <a href={`https://t.me/${c.telegramBotUsername}`} target="_blank" rel="noopener noreferrer" className={pill}>
+          {dot} Telegram (@{c.telegramBotUsername}) ↗
+        </a>
+      )}
+      {c.pushReady && (
+        <a href="#alerts" className={pill}>
+          {dot} Phone &amp; Browser Push
+        </a>
+      )}
+      <a href="#alerts" className={pill}>
+        {dot} ntfy app
+      </a>
+      <a href="#alerts" className={pill}>
+        {dot} Discord
+      </a>
+      <a href="#alerts" className={pill}>
+        {dot} WhatsApp{c.whatsappCloud ? "" : " (CallMeBot)"}
+      </a>
+      {c.instagramHandle && (
+        <a href={`https://instagram.com/${c.instagramHandle}`} target="_blank" rel="noopener noreferrer" className={pill}>
+          {dot} Instagram (@{c.instagramHandle}) ↗
+        </a>
+      )}
+    </div>
+  );
+}
+
 async function Counts() {
   await connection();
   const board = await getBoard();
@@ -98,6 +140,9 @@ export default function Home(props: PageProps<"/">) {
                   See open roles
                 </a>
               </div>
+              <Suspense fallback={<div className="h-7" />}>
+                <ConnectedChannelsBar />
+              </Suspense>
               <Suspense fallback={<p className="h-5" />}>
                 <Counts />
               </Suspense>

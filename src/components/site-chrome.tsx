@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { compactNumber, repoStats } from "@/lib/github";
+import { publicChannelConfig } from "@/lib/public-config";
 import { DEV_PAGE_PATH } from "@/lib/seo";
 
 export const REPO_URL = "https://github.com/kalk-ak/internship-radar";
@@ -68,6 +69,26 @@ export function SiteHeader() {
   );
 }
 
+async function FooterSocialLinks() {
+  await connection();
+  const c = await publicChannelConfig();
+  const link = "hover:text-ink";
+  return (
+    <>
+      {c.instagramHandle && (
+        <a className={link} href={`https://instagram.com/${c.instagramHandle}`} target="_blank" rel="noopener noreferrer">
+          Instagram (@{c.instagramHandle})
+        </a>
+      )}
+      {c.telegramReady && c.telegramBotUsername && (
+        <a className={link} href={`https://t.me/${c.telegramBotUsername}`} target="_blank" rel="noopener noreferrer">
+          Telegram (@{c.telegramBotUsername})
+        </a>
+      )}
+    </>
+  );
+}
+
 export function SiteFooter() {
   const link = "hover:text-ink";
   return (
@@ -80,6 +101,9 @@ export function SiteFooter() {
           <Link className={link} href={DEV_PAGE_PATH}>
             How it works
           </Link>
+          <Suspense>
+            <FooterSocialLinks />
+          </Suspense>
           <Link className={link} href="/unsubscribe">
             Unsubscribe
           </Link>
