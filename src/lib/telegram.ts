@@ -4,7 +4,7 @@ import { appUrl } from "./env";
 import { escapeHtml, locationLabel } from "./format";
 import { kv } from "./kv";
 import { saveSettings, type Settings } from "./settings";
-import { deleteSubscriber, linkTelegram, manageUrl, subscriberForTelegramChat, unlinkTelegramChat } from "./subscribers";
+import { deleteSubscriber, linkTelegram, manageUrl, subscriberForTelegramChat, unlinkTelegramChat, unsubscribeUrl } from "./subscribers";
 import type { Role } from "./types";
 
 export function telegramWebhookSecret() {
@@ -60,7 +60,7 @@ export async function handleTelegramUpdate(update: TelegramUpdate, settings: Set
         const sub = await linkTelegram(arg, chatId, msg.from?.username);
         if (sub) {
           await reply(
-            `✅ Connected, <b>${escapeHtml(sub.name)}</b>! You'll get a message here whenever a top company opens internship roles that match your settings.\n\n/latest shows recent drops · /stop unsubscribes this chat\n<a href="${manageUrl(sub)}">Manage your alerts</a>`,
+            `✅ Connected, <b>${escapeHtml(sub.name)}</b>! You'll get a message here whenever a top company opens internship roles that match your settings.\n\n/latest shows recent drops · /stop stops Telegram alerts · /stopall unsubscribes all channels\n<a href="${manageUrl(sub)}">Manage your alerts</a>`,
           );
           return;
         }
@@ -72,7 +72,16 @@ export async function handleTelegramUpdate(update: TelegramUpdate, settings: Set
     }
     case "/stop": {
       const sub = await unlinkTelegramChat(chatId);
-      await reply(sub ? "🔕 Telegram alerts are off for this chat. Send /stopall or open your manage link to stop other channels too." : "This chat isn't subscribed.");
+      if (!sub) {
+        await reply("This chat isn't subscribed.");
+        return;
+      }
+      const hasOthers = Object.keys(sub.channels).length > 0;
+      await reply(
+        hasOthers
+          ? `🔕 Telegram alerts are off for this chat. Your other channels are still active — <a href="${unsubscribeUrl(sub, "all")}">stop all channels</a> or <a href="${manageUrl(sub)}">manage alerts</a>.`
+          : "🔕 Telegram alerts are off and your subscription has been removed.",
+      );
       return;
     }
     case "/stopall": {

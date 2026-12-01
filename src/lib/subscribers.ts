@@ -123,13 +123,13 @@ async function sendEmailVerification(sub: Subscriber, settings: Settings): Promi
   const res = await sendEmail(settings, {
     to: email.address,
     subject: "Confirm your Internship Radar alerts",
-    text: `Hi ${sub.name},\n\nConfirm your email to start getting internship alerts:\n${link}\n\nIf you didn't sign up, ignore this email.`,
+    text: `Hi ${sub.name},\n\nConfirm your email to start getting internship alerts:\n${link}\n\nYou can unsubscribe from email alerts in one click at any time.\nIf you didn't sign up, ignore this email.`,
     html: `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#1b1813">
       <p style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#b45309;font-weight:700">Internship Radar</p>
       <h1 style="font-size:22px">Confirm your email, ${escapeHtml(sub.name)}</h1>
       <p>Click below to start getting alerts when top companies open internship roles.</p>
       <p><a href="${link}" style="display:inline-block;background:#1b1813;color:#fff8ef;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:600">Confirm email</a></p>
-      <p style="font-size:12px;color:#8a8175">If you didn't sign up, you can ignore this email.</p></div>`,
+      <p style="font-size:12px;color:#8a8175">You can unsubscribe in one click from any alert email. If you didn't sign up, you can ignore this email.</p></div>`,
   });
   return res.ok
     ? { channel: "email", status: "pending", message: `Check ${email.address} for a confirmation link.` }
@@ -140,7 +140,7 @@ async function verifyPush(sub: Subscriber, settings: Settings): Promise<SetupRep
   const push = sub.channels.push!;
   const res = await sendWebPush(settings, push.subscription, {
     title: "Internship Radar alerts enabled",
-    body: `You're subscribed, ${sub.name}! We'll push new internship openings straight to this device.`,
+    body: `You're subscribed, ${sub.name}! Tap anytime to manage or turn off push alerts.`,
     url: manageUrl(sub),
     tag: "ir-welcome",
   });
@@ -154,11 +154,14 @@ async function verifyNtfy(sub: Subscriber): Promise<SetupReport> {
   const ntfy = sub.channels.ntfy!;
   const res = await sendNtfy(ntfy.topic, {
     title: "Internship Radar alerts connected",
-    message: `Hi ${sub.name}! You'll get instant notifications on this ntfy topic whenever matching internships open.`,
+    message: `Hi ${sub.name}! You'll get instant notifications here whenever matching internships open. Tap 'Stop ntfy' below or leave this topic anytime to unsubscribe.`,
     click: manageUrl(sub),
     priority: 3,
     tags: ["white_check_mark", "briefcase"],
-    actions: [{ action: "view", label: "Manage alerts", url: manageUrl(sub) }],
+    actions: [
+      { action: "view", label: "Manage", url: manageUrl(sub) },
+      { action: "view", label: "Stop ntfy", url: unsubscribeUrl(sub, "ntfy") },
+    ],
   });
   ntfy.verified = res.ok;
   return res.ok
@@ -169,7 +172,7 @@ async function verifyNtfy(sub: Subscriber): Promise<SetupReport> {
 async function verifyDiscord(sub: Subscriber): Promise<SetupReport> {
   const res = await sendDiscord(sub.channels.discord!.webhookUrl, {
     username: "Internship Radar",
-    content: `✅ **${sub.name}**, this channel will now get internship alerts. Manage them here: ${manageUrl(sub)}`,
+    content: `✅ **${sub.name}**, this channel will now get internship alerts.\n[Manage alerts](${manageUrl(sub)}) · [Stop Discord alerts](${unsubscribeUrl(sub, "discord")})`,
     allowed_mentions: { parse: [] },
   });
   sub.channels.discord!.verified = res.ok;
@@ -180,11 +183,12 @@ async function verifyDiscord(sub: Subscriber): Promise<SetupReport> {
 
 async function verifyWhatsApp(sub: Subscriber, settings: Settings): Promise<SetupReport> {
   const wa = sub.channels.whatsapp!;
-  const text = `✅ Internship Radar: you're subscribed, ${sub.name}! You'll get alerts here when top companies open internship roles. Manage: ${manageUrl(sub)}`;
+  const stopUrl = unsubscribeUrl(sub, "whatsapp");
+  const text = `✅ Internship Radar: you're subscribed, ${sub.name}! You'll get alerts here when top companies open internship roles.\nReply STOP or open this link anytime to unsubscribe: ${stopUrl}\nManage: ${manageUrl(sub)}`;
   const res = channelStatus(settings).whatsappCloud
     ? await sendWhatsAppCloud(settings, wa.phone, text, [
         `You're subscribed to Internship Radar, ${sub.name}`,
-        "You'll get a message here when top companies open internship roles",
+        "You'll get alerts here when top companies open internships (Reply STOP anytime to unsubscribe)",
         manageUrl(sub),
       ])
     : wa.callmebotKey

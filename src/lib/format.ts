@@ -29,7 +29,7 @@ function limitRoles(alert: Alert, max: number) {
   return { shown: alert.roles.slice(0, max), hidden: Math.max(0, alert.roles.length - max) };
 }
 
-/** Plain text (WhatsApp / SMS-like channels). */
+/** Plain text (WhatsApp / Email text fallback). */
 export function plainText(alert: Alert, links: { manage?: string; unsubscribe?: string; board: string }, max = 8) {
   const { shown, hidden } = limitRoles(alert, max);
   const lines = [`*${alert.headline}*`, ""];
@@ -39,7 +39,7 @@ export function plainText(alert: Alert, links: { manage?: string; unsubscribe?: 
     lines.push("");
   }
   if (hidden) lines.push(`+${hidden} more on ${links.board}`, "");
-  if (links.unsubscribe) lines.push(`Stop these alerts: ${links.unsubscribe}`);
+  if (links.unsubscribe) lines.push(`Unsubscribe: ${links.unsubscribe}`);
   if (links.manage) lines.push(`Manage alerts: ${links.manage}`);
   return lines.join("\n").trim();
 }
@@ -58,7 +58,9 @@ export function telegramHtml(alert: Alert, links: { manage?: string; board: stri
       parts.push("");
     }
     if (hidden) parts.push(`<a href="${escapeHtml(links.board)}">+${hidden} more roles</a>`);
-    if (links.manage) parts.push(`<a href="${escapeHtml(links.manage)}">Manage alerts</a> · /stop to unsubscribe`);
+    if (links.manage) {
+      parts.push(`<a href="${escapeHtml(links.manage)}">Manage alerts</a> · Send /stop to stop Telegram or /stopall for all channels`);
+    }
     const text = parts.join("\n").trim();
     if (text.length < 4000 || max <= 3) return text;
     max -= 3;
@@ -152,8 +154,9 @@ export function emailContent(alert: Alert, links: { manage?: string; unsubscribe
     ${sections}
     ${hidden ? `<p style="font-size:14px;color:#1b1813;"><a href="${escapeHtml(links.board)}" style="color:#b45309;">See ${hidden} more roles on the board →</a></p>` : ""}
     <p style="font-size:12px;color:#8a8175;margin-top:28px;line-height:1.6;">
+      Don&apos;t want these emails?
       ${[
-        links.unsubscribe ? `<a href="${escapeHtml(links.unsubscribe)}" style="color:#8a8175;">Unsubscribe from email</a>` : "",
+        links.unsubscribe ? `<a href="${escapeHtml(links.unsubscribe)}" style="color:#8a8175;text-decoration:underline;">Unsubscribe from email</a>` : "",
         links.manage ? `<a href="${escapeHtml(links.manage)}" style="color:#8a8175;">Manage alerts</a>` : "",
         links.unsubscribeAll ? `<a href="${escapeHtml(links.unsubscribeAll)}" style="color:#8a8175;">Unsubscribe from all channels</a>` : "",
       ]
@@ -179,7 +182,7 @@ export function templateParams(alert: Alert, board: string): string[] {
   const more = alert.roles.length > 5 ? ` | +${alert.roles.length - 5} more` : "";
   return [
     cleanTemplateParam(alert.headline, 300),
-    cleanTemplateParam(summary + more, 900),
+    cleanTemplateParam(`${summary}${more} (Reply STOP to unsubscribe)`, 900),
     cleanTemplateParam(alert.roles.length === 1 ? alert.roles[0].url : board, 500),
   ];
 }
@@ -202,6 +205,7 @@ export function ntfyPayload(alert: Alert, links: { manage?: string; unsubscribe?
   const { shown, hidden } = limitRoles(alert, 5);
   const lines = shown.map((r) => `• ${r.company}: ${r.title} (${details(r)})`);
   if (hidden) lines.push(`+${hidden} more roles on the board`);
+  if (links.unsubscribe) lines.push("", "Tap 'Stop ntfy' below to unsubscribe.");
   const isHot = alert.roles.some((r) => r.hot);
   const primaryUrl = alert.roles.length === 1 ? alert.roles[0].url : links.board;
   const actions: { action: "view"; label: string; url: string }[] = [
