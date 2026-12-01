@@ -30,7 +30,7 @@ function limitRoles(alert: Alert, max: number) {
 }
 
 /** Plain text (WhatsApp / SMS-like channels). */
-export function plainText(alert: Alert, links: { manage?: string; board: string }, max = 8) {
+export function plainText(alert: Alert, links: { manage?: string; unsubscribe?: string; board: string }, max = 8) {
   const { shown, hidden } = limitRoles(alert, max);
   const lines = [`*${alert.headline}*`, ""];
   for (const [company, roles] of groupByCompany(shown)) {
@@ -39,6 +39,7 @@ export function plainText(alert: Alert, links: { manage?: string; board: string 
     lines.push("");
   }
   if (hidden) lines.push(`+${hidden} more on ${links.board}`, "");
+  if (links.unsubscribe) lines.push(`Stop these alerts: ${links.unsubscribe}`);
   if (links.manage) lines.push(`Manage alerts: ${links.manage}`);
   return lines.join("\n").trim();
 }
@@ -65,7 +66,7 @@ export function telegramHtml(alert: Alert, links: { manage?: string; board: stri
 }
 
 /** Discord webhook payload with one embed per company (max 10 embeds, <= 6000 total chars). */
-export function discordPayload(alert: Alert, links: { manage?: string; board: string }) {
+export function discordPayload(alert: Alert, links: { manage?: string; unsubscribe?: string; board: string }) {
   const MAX_EMBED_CHARS = 5500;
   const groups = [...groupByCompany(alert.roles).entries()];
   const embeds: {
@@ -101,7 +102,11 @@ export function discordPayload(alert: Alert, links: { manage?: string; board: st
   }
 
   const hiddenRoles = Math.max(0, alert.roles.length - shownRoles);
-  const footer = [hiddenRoles > 0 ? `+${hiddenRoles} more on the board (${links.board})` : "", links.manage ? `[Manage alerts](${links.manage})` : ""]
+  const footer = [
+    hiddenRoles > 0 ? `+${hiddenRoles} more on the board (${links.board})` : "",
+    links.manage ? `[Manage alerts](${links.manage})` : "",
+    links.unsubscribe ? `[Stop Discord alerts](${links.unsubscribe})` : "",
+  ]
     .filter(Boolean)
     .join(" · ");
   return {
@@ -113,7 +118,7 @@ export function discordPayload(alert: Alert, links: { manage?: string; board: st
 }
 
 /** Email subject + HTML + text bodies. Inline styles only (email clients). */
-export function emailContent(alert: Alert, links: { manage?: string; board: string }) {
+export function emailContent(alert: Alert, links: { manage?: string; unsubscribe?: string; unsubscribeAll?: string; board: string }) {
   const { shown, hidden } = limitRoles(alert, 40);
   const sections = [...groupByCompany(shown).entries()]
     .map(([company, roles]) => {
@@ -147,7 +152,13 @@ export function emailContent(alert: Alert, links: { manage?: string; board: stri
     ${sections}
     ${hidden ? `<p style="font-size:14px;color:#1b1813;"><a href="${escapeHtml(links.board)}" style="color:#b45309;">See ${hidden} more roles on the board →</a></p>` : ""}
     <p style="font-size:12px;color:#8a8175;margin-top:28px;line-height:1.6;">
-      ${links.manage ? `<a href="${escapeHtml(links.manage)}" style="color:#8a8175;">Manage your alerts or unsubscribe</a>` : ""}
+      ${[
+        links.unsubscribe ? `<a href="${escapeHtml(links.unsubscribe)}" style="color:#8a8175;">Unsubscribe from email</a>` : "",
+        links.manage ? `<a href="${escapeHtml(links.manage)}" style="color:#8a8175;">Manage alerts</a>` : "",
+        links.unsubscribeAll ? `<a href="${escapeHtml(links.unsubscribeAll)}" style="color:#8a8175;">Unsubscribe from all channels</a>` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")}
     </p>
   </div>
 </body></html>`;
@@ -186,8 +197,8 @@ export function webPushPayload(alert: Alert, links: { manage?: string; board: st
   };
 }
 
-/** ntfy.sh mobile push payload with tappable Apply and Manage actions. */
-export function ntfyPayload(alert: Alert, links: { manage?: string; board: string }) {
+/** ntfy.sh mobile push payload with tappable Apply, Manage, and Unsubscribe actions. */
+export function ntfyPayload(alert: Alert, links: { manage?: string; unsubscribe?: string; board: string }) {
   const { shown, hidden } = limitRoles(alert, 5);
   const lines = shown.map((r) => `• ${r.company}: ${r.title} (${details(r)})`);
   if (hidden) lines.push(`+${hidden} more roles on the board`);
@@ -196,7 +207,8 @@ export function ntfyPayload(alert: Alert, links: { manage?: string; board: strin
   const actions: { action: "view"; label: string; url: string }[] = [
     { action: "view", label: alert.roles.length === 1 ? "Apply now" : "Open roles", url: primaryUrl },
   ];
-  if (links.manage) actions.push({ action: "view", label: "Manage alerts", url: links.manage });
+  if (links.manage) actions.push({ action: "view", label: "Manage", url: links.manage });
+  if (links.unsubscribe) actions.push({ action: "view", label: "Stop ntfy", url: links.unsubscribe });
   return {
     title: alert.headline.slice(0, 140),
     message: lines.join("\n").slice(0, 1500),

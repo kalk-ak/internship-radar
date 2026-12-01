@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { rateLimit } from "@/lib/auth";
 import { readChannels, readPrefs, str } from "@/lib/forms";
@@ -12,11 +13,14 @@ import {
   getByManageToken,
   InputError,
   manageUrl,
+  removeSubscriberChannel,
   resendEmailVerification,
   saveSubscriber,
+  sendManageLinkByEmail,
   telegramStartUrl,
   type SetupReport,
 } from "@/lib/subscribers";
+import type { ChannelName } from "@/lib/types";
 
 export interface FormState {
   ok: boolean;
@@ -126,4 +130,44 @@ export async function unsubscribeAction(token: string) {
   const sub = await getByManageToken(token);
   if (sub) await deleteSubscriber(sub);
   redirect("/?unsubscribed=1");
+}
+
+const CHANNEL_LABELS: Record<ChannelName | "all", string> = {
+  push: "Push notifications",
+  ntfy: "ntfy alerts",
+  email: "Email alerts",
+  telegram: "Telegram alerts",
+  discord: "Discord alerts",
+  whatsapp: "WhatsApp alerts",
+  all: "all alerts",
+};
+
+export async function unsubscribeChannelAction(token: string, channel: ChannelName | "all"): Promise<FormState> {
+  try {
+    const sub = await getByManageToken(token);
+    if (!sub) return { ok: true, message: "You're already unsubscribed." };
+    const { deleted, remaining } = await removeSubscriberChannel(sub, channel);
+    revalidatePath(`/manage/${token}`);
+    revalidatePath("/unsubscribe");
+    if (deleted) {
+      return { ok: true, message: "You're unsubscribed from all channels and your data has been deleted." };
+    }
+    const stillOn = remaining.map((c) => CHANNEL_LABELS[c]).join(", ");
+    return { ok: true, message: `${CHANNEL_LABELS[channel]} turned off. Still active: ${stillOn}.` };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+export async function requestUnsubscribeEmailAction(_prev: FormState, form: FormData): Promise<FormState> {
+  if (!(await rateLimit("unsub-lookup", 5, 60 * 60))) {
+    return { ok: false, message: "Too many requests from this network. Try again in an hour." };
+  }
+  try {
+    const sent = await sendManageLinkByEmail(str(form, "email") ?? "");
+    if (!sent) return { ok: false, message: "Email sending isn't enabled right now. Use the manage link from any alert instead." };
+    return { ok: true, message: "If that email is subscribed, we sent a one-click unsubscribe and manage link to your inbox." };
+  } catch (err) {
+    return failure(err);
+  }
 }

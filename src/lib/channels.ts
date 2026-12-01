@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { generateVAPIDKeys, sendNotification } from "web-push";
+import { hmac } from "./crypto";
 import { appUrl } from "./env";
 import type { Settings } from "./settings";
 import type { PushSubscriptionData } from "./types";
@@ -161,7 +162,12 @@ export async function sendEmail(settings: Settings, msg: EmailMessage): Promise<
       subject: msg.subject,
       html: msg.html,
       text: msg.text,
-      headers: msg.unsubscribeUrl ? { "List-Unsubscribe": `<${msg.unsubscribeUrl}>` } : undefined,
+      headers: msg.unsubscribeUrl
+        ? {
+            "List-Unsubscribe": `<${msg.unsubscribeUrl}>`,
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+          }
+        : undefined,
     });
     return { ok: true, detail: info.messageId };
   } catch (err) {
@@ -240,6 +246,33 @@ export async function verifyWhatsAppCloud(settings: Settings): Promise<SendResul
     if (!res.ok) return failure(res, "WhatsApp Cloud");
     const info = (await res.json()) as { display_phone_number?: string; verified_name?: string };
     return { ok: true, detail: info.display_phone_number || info.verified_name };
+  } catch (err) {
+    return errorResult(err);
+  }
+}
+
+/** Deterministic verify token for Meta WhatsApp Cloud API webhook setup (handles STOP replies). */
+export function whatsappWebhookVerifyToken() {
+  return hmac("whatsapp-webhook", "whatsapp").slice(0, 40);
+}
+
+/** Sends a plain WhatsApp Cloud text reply (works within the 24h window, e.g. confirming STOP). */
+export async function sendWhatsAppReply(settings: Settings, phone: string, text: string): Promise<SendResult> {
+  if (!settings.whatsappToken || !settings.whatsappPhoneNumberId) {
+    return { ok: false, detail: "WhatsApp Cloud API is not configured" };
+  }
+  try {
+    const res = await http(`https://graph.facebook.com/v23.0/${settings.whatsappPhoneNumberId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${settings.whatsappToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        to: phone.replace("+", ""),
+        type: "text",
+        text: { body: text.slice(0, 4096) },
+      }),
+    });
+    return res.ok ? { ok: true } : failure(res, "WhatsApp Cloud");
   } catch (err) {
     return errorResult(err);
   }

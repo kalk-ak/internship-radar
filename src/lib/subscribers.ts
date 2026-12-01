@@ -16,7 +16,7 @@ import { escapeHtml } from "./format";
 import { kv } from "./kv";
 import { sanitizePrefs } from "./match";
 import { channelStatus, getSettings, type Settings } from "./settings";
-import type { Prefs, Subscriber } from "./types";
+import type { ChannelName, Prefs, Subscriber } from "./types";
 
 const SUBS = "subs";
 const subKey = (id: string) => `sub:${id}`;
@@ -32,6 +32,14 @@ export class InputError extends Error {}
 
 export function manageUrl(sub: Pick<Subscriber, "manageToken">) {
   return `${appUrl()}/manage/${sub.manageToken}`;
+}
+
+export function unsubscribeUrl(sub: Pick<Subscriber, "manageToken">, channel: ChannelName | "all" = "all") {
+  return `${appUrl()}/unsubscribe?token=${encodeURIComponent(sub.manageToken)}&channel=${encodeURIComponent(channel)}`;
+}
+
+export function oneClickUnsubscribeUrl(sub: Pick<Subscriber, "manageToken">, channel: ChannelName | "all" = "email") {
+  return `${appUrl()}/api/unsubscribe?token=${encodeURIComponent(sub.manageToken)}&channel=${encodeURIComponent(channel)}`;
 }
 
 export function telegramStartUrl(sub: Subscriber, botUsername?: string) {
@@ -410,8 +418,87 @@ export async function subscriberForTelegramChat(chatId: number) {
 export async function unlinkTelegramChat(chatId: number) {
   const sub = await subscriberForTelegramChat(chatId);
   if (!sub?.channels.telegram) return null;
-  await kv().del(idx.tgChat(chatId), idx.tgCode(sub.channels.telegram.linkCode));
-  delete sub.channels.telegram;
-  await saveSubscriber(sub);
+  await removeSubscriberChannel(sub, "telegram");
   return sub;
+}
+
+/**
+ * Removes a single channel (and its Redis indexes) from a subscriber.
+ * If no channels remain (or `channel === "all"`), deletes the entire subscriber record.
+ */
+export async function removeSubscriberChannel(
+  sub: Subscriber,
+  channel: ChannelName | "all",
+): Promise<{ deleted: boolean; remaining: ChannelName[] }> {
+  if (channel === "all") {
+    await deleteSubscriber(sub);
+    return { deleted: true, remaining: [] };
+  }
+  if (channel === "email" && sub.channels.email) {
+    const keys = [idx.email(sub.channels.email.address)];
+    if (sub.channels.email.verifyToken) keys.push(idx.emailVerify(sub.channels.email.verifyToken));
+    await kv().del(...keys);
+    delete sub.channels.email;
+  } else if (channel === "telegram" && sub.channels.telegram) {
+    const tg = sub.channels.telegram;
+    await kv().del(idx.tgCode(tg.linkCode), ...(tg.chatId ? [idx.tgChat(tg.chatId)] : []));
+    delete sub.channels.telegram;
+  } else if (channel === "push" && sub.channels.push) {
+    delete sub.channels.push;
+  } else if (channel === "ntfy" && sub.channels.ntfy) {
+    delete sub.channels.ntfy;
+  } else if (channel === "discord" && sub.channels.discord) {
+    delete sub.channels.discord;
+  } else if (channel === "whatsapp" && sub.channels.whatsapp) {
+    delete sub.channels.whatsapp;
+  }
+
+  const remaining = Object.keys(sub.channels) as ChannelName[];
+  if (remaining.length === 0) {
+    await deleteSubscriber(sub);
+    return { deleted: true, remaining: [] };
+  }
+  await saveSubscriber(sub);
+  return { deleted: false, remaining };
+}
+
+/** Unsubscribes WhatsApp alerts for any subscriber matching a phone number (e.g. STOP reply). */
+export async function unlinkWhatsAppPhone(rawPhone: string): Promise<number> {
+  const phone = normalizePhone(rawPhone);
+  if (!phone) return 0;
+  let removed = 0;
+  for (const sub of await listSubscribers()) {
+    if (sub.channels.whatsapp?.phone === phone) {
+      await removeSubscriberChannel(sub, "whatsapp");
+      removed++;
+    }
+  }
+  return removed;
+}
+
+/** Emails a subscriber their manage + unsubscribe links if they lost them (never reveals membership). */
+export async function sendManageLinkByEmail(rawEmail: string): Promise<boolean> {
+  const email = cleanEmail(rawEmail);
+  if (!email) throw new InputError("Enter a valid email address.");
+  const settings = await getSettings();
+  if (!channelStatus(settings).email) return false;
+  const id = await kv().get<string>(idx.email(email));
+  const sub = id ? await getSubscriber(id) : null;
+  if (!sub) return true;
+  const manage = manageUrl(sub);
+  const stopEmail = unsubscribeUrl(sub, "email");
+  const stopAll = unsubscribeUrl(sub, "all");
+  await sendEmail(settings, {
+    to: email,
+    subject: "Manage or unsubscribe from Internship Radar",
+    text: `Hi ${sub.name},\n\nStop email alerts: ${stopEmail}\nUnsubscribe from all channels: ${stopAll}\nManage your preferences: ${manage}`,
+    html: `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#1b1813">
+      <p style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#b45309;font-weight:700">Internship Radar</p>
+      <h1 style="font-size:22px">Manage your alerts, ${escapeHtml(sub.name)}</h1>
+      <p>Use the button below to stop email alerts, change channels, or delete your subscription.</p>
+      <p><a href="${stopEmail}" style="display:inline-block;background:#1b1813;color:#fff8ef;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:600">Stop email alerts</a></p>
+      <p style="font-size:13px;color:#6b6358"><a href="${manage}" style="color:#b45309;">Open manage page</a> · <a href="${stopAll}" style="color:#6b6358;">Unsubscribe from everything</a></p></div>`,
+    unsubscribeUrl: oneClickUnsubscribeUrl(sub, "email"),
+  });
+  return true;
 }

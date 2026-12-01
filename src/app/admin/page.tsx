@@ -7,6 +7,7 @@ import { Wordmark } from "@/components/site-chrome";
 import { StatusChip } from "@/components/subscription-fields";
 import { TimeAgo } from "@/components/time-ago";
 import { adminConfigured, isAdmin } from "@/lib/auth";
+import { whatsappWebhookVerifyToken } from "@/lib/channels";
 import { getRuns, getState } from "@/lib/checker";
 import { DEFAULT_HOT_COMPANIES } from "@/lib/companies";
 import { appUrl } from "@/lib/env";
@@ -334,6 +335,11 @@ async function Dashboard() {
                 <Field label="Template language" name="whatsappTemplateLang" placeholder="en_US" defaultValue={settings.whatsappTemplateLang} locked={envLocked("whatsappTemplateLang")} />
               </div>
             </SettingsForm>
+            <p className="mt-3 text-xs text-muted">
+              Optional: to let users text <code>STOP</code> to unsubscribe, point Meta&apos;s WhatsApp webhook at{" "}
+              <code className="break-all">{appUrl()}/api/whatsapp/webhook</code> with verify token{" "}
+              <code className="break-all">{whatsappWebhookVerifyToken()}</code>.
+            </p>
           </Panel>
 
           <Panel title={settings.instagramUsername ? `Instagram (@${settings.instagramUsername})` : "Instagram"} ready={ready.instagram}>

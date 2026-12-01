@@ -4,7 +4,7 @@ import { appUrl } from "./env";
 import { escapeHtml, locationLabel } from "./format";
 import { kv } from "./kv";
 import { saveSettings, type Settings } from "./settings";
-import { linkTelegram, manageUrl, subscriberForTelegramChat, unlinkTelegramChat } from "./subscribers";
+import { deleteSubscriber, linkTelegram, manageUrl, subscriberForTelegramChat, unlinkTelegramChat } from "./subscribers";
 import type { Role } from "./types";
 
 export function telegramWebhookSecret() {
@@ -25,6 +25,7 @@ export async function connectTelegramBot(token: string) {
       { command: "latest", description: "Latest hot internship drops" },
       { command: "status", description: "Your alert settings" },
       { command: "stop", description: "Stop Telegram alerts" },
+      { command: "stopall", description: "Unsubscribe from all channels" },
     ],
   });
   await saveSettings({ telegramBotToken: token, telegramBotUsername: me.username });
@@ -71,7 +72,17 @@ export async function handleTelegramUpdate(update: TelegramUpdate, settings: Set
     }
     case "/stop": {
       const sub = await unlinkTelegramChat(chatId);
-      await reply(sub ? "🔕 Telegram alerts are off for this chat. You can reconnect from your manage page." : "This chat isn't subscribed.");
+      await reply(sub ? "🔕 Telegram alerts are off for this chat. Send /stopall or open your manage link to stop other channels too." : "This chat isn't subscribed.");
+      return;
+    }
+    case "/stopall": {
+      const sub = await subscriberForTelegramChat(chatId);
+      if (!sub) {
+        await reply("This chat isn't subscribed.");
+        return;
+      }
+      await deleteSubscriber(sub);
+      await reply("🔕 Unsubscribed from all Internship Radar channels and deleted your data.");
       return;
     }
     case "/status": {

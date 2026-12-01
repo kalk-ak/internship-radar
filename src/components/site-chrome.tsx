@@ -80,6 +80,9 @@ export function SiteFooter() {
           <Link className={link} href={DEV_PAGE_PATH}>
             How it works
           </Link>
+          <Link className={link} href="/unsubscribe">
+            Unsubscribe
+          </Link>
           <a className={link} href="/api/roles?limit=5">
             API
           </a>

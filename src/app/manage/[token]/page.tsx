@@ -2,7 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { resendEmailAction, testAlertAction, togglePauseAction, unsubscribeAction, updateSubscriptionAction } from "@/app/actions";
+import {
+  resendEmailAction,
+  testAlertAction,
+  togglePauseAction,
+  unsubscribeAction,
+  unsubscribeChannelAction,
+  updateSubscriptionAction,
+} from "@/app/actions";
 import { ActionButton, ManageForm } from "@/components/manage-panel";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 import { TimeAgo } from "@/components/time-ago";
@@ -95,6 +102,29 @@ async function Manage({ params, searchParams }: PageProps<"/manage/[token]">) {
         <ActionButton action={testAlertAction.bind(null, token)}>Send me a test alert</ActionButton>
         {email && !email.verified && <ActionButton action={resendEmailAction.bind(null, token)}>Resend email confirmation</ActionButton>}
         <ActionButton action={togglePauseAction.bind(null, token)}>{sub.paused ? "Resume alerts" : "Pause alerts"}</ActionButton>
+        {Object.keys(sub.channels).length > 1 && (
+          <div className="space-y-2 border-t border-rule pt-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Turn off one channel</h3>
+            {push && (
+              <ActionButton action={unsubscribeChannelAction.bind(null, token, "push")}>Turn off Push</ActionButton>
+            )}
+            {ntfy && (
+              <ActionButton action={unsubscribeChannelAction.bind(null, token, "ntfy")}>Turn off ntfy</ActionButton>
+            )}
+            {email && (
+              <ActionButton action={unsubscribeChannelAction.bind(null, token, "email")}>Turn off Email</ActionButton>
+            )}
+            {telegram && (
+              <ActionButton action={unsubscribeChannelAction.bind(null, token, "telegram")}>Turn off Telegram</ActionButton>
+            )}
+            {discord && (
+              <ActionButton action={unsubscribeChannelAction.bind(null, token, "discord")}>Turn off Discord</ActionButton>
+            )}
+            {whatsapp && (
+              <ActionButton action={unsubscribeChannelAction.bind(null, token, "whatsapp")}>Turn off WhatsApp</ActionButton>
+            )}
+          </div>
+        )}
         <form action={unsubscribeAction.bind(null, token)}>
           <button type="submit" className="w-full rounded-lg border border-bad/40 px-4 py-2.5 text-left text-sm font-semibold text-bad hover:bg-bad-wash">
             Unsubscribe and delete my data

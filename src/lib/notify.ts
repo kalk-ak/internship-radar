@@ -16,7 +16,14 @@ import { discordPayload, emailContent, instagramCaption, ntfyPayload, plainText,
 import { kv } from "./kv";
 import { buildAlert, filterForPrefs, groupByCompany } from "./match";
 import { channelStatus, saveSettings, type Settings } from "./settings";
-import { hasVerifiedChannel, listSubscribers, manageUrl, saveSubscriber } from "./subscribers";
+import {
+  hasVerifiedChannel,
+  listSubscribers,
+  manageUrl,
+  oneClickUnsubscribeUrl,
+  saveSubscriber,
+  unsubscribeUrl,
+} from "./subscribers";
 import type { Alert, ChannelName, DeliveryLog, Role, Subscriber } from "./types";
 
 export const DELIVERIES = "log:deliveries";
@@ -36,20 +43,30 @@ export async function deliver(sub: Subscriber, alert: Alert, settings: Settings)
     jobs.push(["push", sendWebPush(settings, push.subscription, webPushPayload(alert, links))]);
   }
   if (ntfy?.verified && ntfy.topic) {
-    jobs.push(["ntfy", sendNtfy(ntfy.topic, ntfyPayload(alert, links))]);
+    jobs.push(["ntfy", sendNtfy(ntfy.topic, ntfyPayload(alert, { ...links, unsubscribe: unsubscribeUrl(sub, "ntfy") }))]);
   }
   if (email?.verified) {
-    const content = emailContent(alert, links);
-    jobs.push(["email", sendEmail(settings, { to: email.address, ...content, unsubscribeUrl: links.manage })]);
+    const content = emailContent(alert, {
+      ...links,
+      unsubscribe: unsubscribeUrl(sub, "email"),
+      unsubscribeAll: unsubscribeUrl(sub, "all"),
+    });
+    jobs.push([
+      "email",
+      sendEmail(settings, { to: email.address, ...content, unsubscribeUrl: oneClickUnsubscribeUrl(sub, "email") }),
+    ]);
   }
   if (telegram?.verified && telegram.chatId) {
     jobs.push(["telegram", sendTelegram(settings, telegram.chatId, telegramHtml(alert, links))]);
   }
   if (discord?.verified) {
-    jobs.push(["discord", sendDiscord(discord.webhookUrl, discordPayload(alert, links))]);
+    jobs.push([
+      "discord",
+      sendDiscord(discord.webhookUrl, discordPayload(alert, { ...links, unsubscribe: unsubscribeUrl(sub, "discord") })),
+    ]);
   }
   if (whatsapp?.verified) {
-    const text = plainText(alert, links);
+    const text = plainText(alert, { ...links, unsubscribe: unsubscribeUrl(sub, "whatsapp") });
     jobs.push([
       "whatsapp",
       channelStatus(settings).whatsappCloud
