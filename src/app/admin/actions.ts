@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { checkPassword, endAdminSession, rateLimit, requireAdmin, startAdminSession } from "@/lib/auth";
-import { generateVapidKeys, instagramMe, telegramApi, verifyEmailLogin, verifyWhatsAppCloud } from "@/lib/channels";
+import { cleanInstagramToken, generateVapidKeys, instagramMe, telegramApi, verifyEmailLogin, verifyWhatsAppCloud } from "@/lib/channels";
 import { runCheck } from "@/lib/checker";
 import { readChannels, readPrefs, str } from "@/lib/forms";
 import { sendTestAlert } from "@/lib/notify";
@@ -217,8 +217,9 @@ export async function saveChannelSettingsAction(section: Section, _prev: FormSta
       if (clear) {
         await saveSettings({ instagramToken: "", instagramUserId: "", instagramUsername: "", instagramTokenRefreshedAt: 0 });
       } else {
-        const token = val("instagramToken") || (await getSettings()).instagramToken;
-        if (!token) return { ok: false, message: "Paste a long-lived Instagram access token." };
+        const raw = val("instagramToken") || (await getSettings()).instagramToken;
+        if (!raw) return { ok: false, message: "Paste a long-lived Instagram access token." };
+        const token = cleanInstagramToken(raw);
         const me = await instagramMe(token);
         await saveSettings({ instagramToken: token, instagramUserId: me.user_id || me.id, instagramUsername: me.username, instagramTokenRefreshedAt: Date.now() });
         message = `Connected @${me.username}. Hot SWE drops will be posted there.`;

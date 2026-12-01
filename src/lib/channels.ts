@@ -337,17 +337,70 @@ export async function sendCallMeBot(phone: string, apiKey: string, text: string)
 
 /* ------------------------------------------------------------- instagram */
 
-const IG = "https://graph.instagram.com";
+const IG_API = "https://graph.instagram.com/v23.0";
+const FB_API = "https://graph.facebook.com/v23.0";
 
-export async function instagramMe(token: string) {
-  const res = await http(`${IG}/me?fields=user_id,username&access_token=${encodeURIComponent(token)}`);
-  if (!res.ok) throw new Error(`Instagram /me ${res.status}: ${(await res.text()).slice(0, 200)}`);
+export function cleanInstagramToken(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^bearer\s+/i, "")
+    .replace(/^["'`]+|["'`]+$/g, "")
+    .replace(/\s+/g, "");
+}
+
+function instagramBase(token: string) {
+  return token.startsWith("EAA") ? FB_API : IG_API;
+}
+
+export async function instagramMe(rawToken: string) {
+  const token = cleanInstagramToken(rawToken);
+  if (!/^(?:IG|EA)[A-Za-z0-9._-]{20,}$/.test(token)) {
+    throw new Error(
+      "That doesn't look like an Instagram access token. Instagram Login tokens start with IGAA… and Facebook Graph tokens start with EAA… — make sure you copied the generated access token (not the App ID or App Secret).",
+    );
+  }
+  if (token.startsWith("EAA")) {
+    // Support Facebook Login / Business System User tokens (EAA...) via graph.facebook.com.
+    const direct = await http(`${FB_API}/me?fields=id,name,instagram_business_account{id,username}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!direct.ok) throw new Error(`Facebook Graph /me ${direct.status}: ${(await direct.text()).slice(0, 220)}`);
+    const directData = (await direct.json()) as { instagram_business_account?: { id: string; username?: string } };
+    if (directData.instagram_business_account?.id) {
+      const ig = directData.instagram_business_account;
+      return { user_id: ig.id, id: ig.id, username: ig.username || ig.id };
+    }
+    const pagesRes = await http(`${FB_API}/me/accounts?fields=name,instagram_business_account{id,username}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!pagesRes.ok) throw new Error(`Facebook Graph /me/accounts ${pagesRes.status}: ${(await pagesRes.text()).slice(0, 220)}`);
+    const pages = (await pagesRes.json()) as { data?: { instagram_business_account?: { id: string; username?: string } }[] };
+    const ig = pages.data?.find((p) => p.instagram_business_account?.id)?.instagram_business_account;
+    if (!ig) {
+      throw new Error(
+        "Your Facebook (EAA…) token is valid, but no connected Instagram Business account was found. Link your Instagram account to a Facebook Page, or generate an IGAA… token under Meta Dashboard → Instagram → API setup with Instagram login.",
+      );
+    }
+    return { user_id: ig.id, id: ig.id, username: ig.username || ig.id };
+  }
+
+  const res = await http(`${IG_API}/me?fields=user_id,username&access_token=${encodeURIComponent(token)}`);
+  if (!res.ok) {
+    const body = (await res.text()).slice(0, 220);
+    if (/Cannot parse access token/i.test(body)) {
+      throw new Error(
+        "Meta could not parse that Instagram token (code 190). Make sure the full IGAA… token was copied without truncation, from Meta Dashboard → Instagram → API setup with Instagram login → Generate token.",
+      );
+    }
+    throw new Error(`Instagram /me ${res.status}: ${body}`);
+  }
   return (await res.json()) as { user_id: string; username: string; id: string };
 }
 
-export async function refreshInstagramToken(token: string) {
+export async function refreshInstagramToken(rawToken: string) {
+  const token = cleanInstagramToken(rawToken);
   const res = await http(
-    `${IG}/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(token)}`,
+    `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(token)}`,
   );
   if (!res.ok) throw new Error(`Instagram token refresh ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return (await res.json()) as { access_token: string; expires_in: number };
@@ -355,13 +408,15 @@ export async function refreshInstagramToken(token: string) {
 
 /** Publishes a single-image feed post. `imageUrl` must be a public JPEG. */
 export async function postInstagram(settings: Settings, imageUrl: string, caption: string): Promise<SendResult> {
-  const token = settings.instagramToken;
-  if (!token) return { ok: false, detail: "Instagram is not configured" };
+  const rawToken = settings.instagramToken;
+  if (!rawToken) return { ok: false, detail: "Instagram is not configured" };
+  const token = cleanInstagramToken(rawToken);
+  const base = instagramBase(token);
   try {
     const me = settings.instagramUserId ? null : await instagramMe(token);
     const userId = settings.instagramUserId || me?.user_id || me?.id;
     if (!userId) return { ok: false, detail: "Could not determine Instagram user ID" };
-    const create = await http(`${IG}/${userId}/media`, {
+    const create = await http(`${base}/${userId}/media`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify({ image_url: imageUrl, caption }),
@@ -371,7 +426,7 @@ export async function postInstagram(settings: Settings, imageUrl: string, captio
 
     // Containers are usually ready quickly for images; poll until FINISHED.
     for (let i = 0; i < 8; i++) {
-      const status = await http(`${IG}/${creationId}?fields=status_code`, {
+      const status = await http(`${base}/${creationId}?fields=status_code`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!status.ok) return failure(status, "Instagram status");
@@ -384,7 +439,7 @@ export async function postInstagram(settings: Settings, imageUrl: string, captio
       await new Promise((r) => setTimeout(r, 1500));
     }
 
-    const publish = await http(`${IG}/${userId}/media_publish`, {
+    const publish = await http(`${base}/${userId}/media_publish`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify({ creation_id: creationId }),

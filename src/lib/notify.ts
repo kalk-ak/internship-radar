@@ -162,9 +162,9 @@ export async function broadcastInstagram(roles: Role[], settings: Settings): Pro
   return logs;
 }
 
-/** Long-lived Instagram tokens expire after 60 days unless refreshed. */
+/** Long-lived Instagram Login (IGAA...) tokens expire after 60 days unless refreshed. */
 export async function maybeRefreshInstagramToken(settings: Settings) {
-  if (!settings.instagramToken) return;
+  if (!settings.instagramToken || settings.instagramToken.trim().startsWith("EAA")) return;
   const age = Date.now() - (settings.instagramTokenRefreshedAt ?? 0);
   if (age < 5 * 24 * 60 * 60 * 1000) return;
   try {
