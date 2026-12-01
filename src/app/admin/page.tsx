@@ -349,7 +349,7 @@ async function Dashboard() {
               paste it here. It refreshes automatically.
             </p>
             <SettingsForm action={saveChannelSettingsAction.bind(null, "instagram")} submitLabel={ready.instagram ? "Reconnect" : "Connect account"} removable={ready.instagram}>
-              <Field label="Long-lived access token" name="instagramToken" type="password" placeholder={saved(settings.instagramToken) ?? "IGAA…"} />
+              <Field label="Access token" name="instagramToken" type="password" placeholder={saved(settings.instagramToken) ?? "EAA… or IGAA…"} />
             </SettingsForm>
           </Panel>
         </div>

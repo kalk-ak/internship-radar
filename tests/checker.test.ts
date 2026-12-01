@@ -132,4 +132,22 @@ describe("runCheck", () => {
     expect(url).toBe("https://ntfy.sh");
     expect(JSON.parse(String(init.body)).topic).toBe("radar-test-topic");
   });
+
+  it("discovers Instagram account from Meta Unified Login EAA token via /me/assigned_instagram_accounts", async () => {
+    const { instagramMe } = await import("../src/lib/channels");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/me/assigned_instagram_accounts")) {
+          return new Response(JSON.stringify({ data: [{ id: "17841473720707454", username: "internship_radar" }] }), {
+            status: 200,
+          });
+        }
+        return new Response("{}", { status: 404 });
+      }),
+    );
+    const me = await instagramMe("EAA1234567890123456789012345");
+    expect(me.user_id).toBe("17841473720707454");
+    expect(me.username).toBe("internship_radar");
+  });
 });
