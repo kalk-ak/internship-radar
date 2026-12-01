@@ -89,6 +89,7 @@ async function Dashboard() {
   const saved = (v?: string) => (v ? "Saved. Leave blank to keep it" : undefined);
   const channelCounts = {
     push: subs.filter((s) => s.channels.push?.verified).length,
+    ntfy: subs.filter((s) => s.channels.ntfy?.verified).length,
     email: subs.filter((s) => s.channels.email?.verified).length,
     telegram: subs.filter((s) => s.channels.telegram?.verified).length,
     discord: subs.filter((s) => s.channels.discord?.verified).length,
@@ -258,7 +259,7 @@ async function Dashboard() {
       <Section
         id="channels"
         title="Channels"
-        intro="Credentials are stored encrypted in Redis. Environment variables override them. Push and Discord need no third-party accounts."
+        intro="Credentials are stored encrypted in Redis. Environment variables override them. Push, ntfy.sh and Discord need no third-party accounts."
       >
         <div className="grid gap-4 lg:grid-cols-2">
           <Panel title="Push notifications (Phone & Browser)" ready={ready.push}>
@@ -351,7 +352,7 @@ async function Dashboard() {
       <Section
         id="subscribers"
         title="Subscribers"
-        intro={`${subs.length} total. Confirmed channels: ${channelCounts.push} push, ${channelCounts.email} email, ${channelCounts.telegram} Telegram, ${channelCounts.discord} Discord, ${channelCounts.whatsapp} WhatsApp.`}
+        intro={`${subs.length} total. Confirmed channels: ${channelCounts.push} push, ${channelCounts.ntfy} ntfy, ${channelCounts.email} email, ${channelCounts.telegram} Telegram, ${channelCounts.discord} Discord, ${channelCounts.whatsapp} WhatsApp.`}
       >
         <details className="mb-6 rounded-xl border border-rule bg-panel p-5">
           <summary className="cursor-pointer font-semibold">Add a subscriber</summary>

@@ -1,10 +1,12 @@
 import {
   isDiscordWebhook,
   isValidPushSubscription,
+  normalizeNtfyTopic,
   normalizePhone,
   sendCallMeBot,
   sendDiscord,
   sendEmail,
+  sendNtfy,
   sendWebPush,
   sendWhatsAppCloud,
 } from "./channels";
@@ -77,6 +79,7 @@ export function hasVerifiedChannel(sub: Subscriber) {
 export interface ChannelInput {
   push?: boolean;
   pushSubscription?: string;
+  ntfyTopic?: string;
   email?: string;
   telegram?: boolean;
   discordWebhook?: string;
@@ -137,6 +140,22 @@ async function verifyPush(sub: Subscriber, settings: Settings): Promise<SetupRep
   return res.ok
     ? { channel: "push", status: "verified", message: "Sent a test push notification to this device." }
     : { channel: "push", status: "failed", message: `Push notification failed: ${res.detail}` };
+}
+
+async function verifyNtfy(sub: Subscriber): Promise<SetupReport> {
+  const ntfy = sub.channels.ntfy!;
+  const res = await sendNtfy(ntfy.topic, {
+    title: "Internship Radar alerts connected",
+    message: `Hi ${sub.name}! You'll get instant notifications on this ntfy topic whenever matching internships open.`,
+    click: manageUrl(sub),
+    priority: 3,
+    tags: ["white_check_mark", "briefcase"],
+    actions: [{ action: "view", label: "Manage alerts", url: manageUrl(sub) }],
+  });
+  ntfy.verified = res.ok;
+  return res.ok
+    ? { channel: "ntfy", status: "verified", message: `Sent a test push to ntfy.sh/${ntfy.topic}. Make sure you're subscribed to "${ntfy.topic}" in the ntfy app.` }
+    : { channel: "ntfy", status: "failed", message: `Couldn't send to ntfy: ${res.detail}` };
 }
 
 async function verifyDiscord(sub: Subscriber): Promise<SetupReport> {
@@ -201,6 +220,19 @@ export async function applyChannels(
     }
   } else if (input.push === false && sub.channels.push) {
     delete sub.channels.push;
+  }
+
+  // ntfy.sh (free iOS/Android push app)
+  const rawNtfy = input.ntfyTopic?.trim();
+  if (rawNtfy) {
+    const topic = normalizeNtfyTopic(rawNtfy);
+    if (!topic) throw new InputError("Use 4–64 letters, numbers, hyphens or underscores for your ntfy topic (e.g. radar-alex-92).");
+    if (topic !== sub.channels.ntfy?.topic || !sub.channels.ntfy?.verified) {
+      sub.channels.ntfy = { topic, verified: false };
+      reports.push(await verifyNtfy(sub));
+    }
+  } else if (rawNtfy === "" && sub.channels.ntfy) {
+    delete sub.channels.ntfy;
   }
 
   // Email
@@ -274,7 +306,7 @@ export async function createSubscriber(
 ) {
   const cleanName = name.trim().slice(0, 60);
   if (!cleanName) throw new InputError("Please tell us your name.");
-  if (!channels.push && !channels.email && !channels.telegram && !channels.discordWebhook && !channels.whatsappPhone) {
+  if (!channels.push && !channels.ntfyTopic && !channels.email && !channels.telegram && !channels.discordWebhook && !channels.whatsappPhone) {
     throw new InputError("Pick at least one place to get alerts.");
   }
 

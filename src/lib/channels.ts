@@ -66,6 +66,54 @@ export async function sendWebPush(settings: Settings, subscription: PushSubscrip
   }
 }
 
+/* ------------------------------------------------------------------ ntfy */
+
+const NTFY_TOPIC = /^[A-Za-z0-9_-]{4,64}$/;
+
+export function normalizeNtfyTopic(input: string): string | null {
+  const trimmed = input
+    .trim()
+    .replace(/^https?:\/\/(?:www\.)?ntfy\.sh\//i, "")
+    .replace(/^ntfy:\/\/ntfy\.sh\//i, "")
+    .replace(/^ntfy\.sh\//i, "")
+    .replace(/^\/+|\/+$/g, "");
+  return NTFY_TOPIC.test(trimmed) ? trimmed : null;
+}
+
+export interface NtfyPayload {
+  title: string;
+  message: string;
+  click?: string;
+  priority?: 1 | 2 | 3 | 4 | 5;
+  tags?: string[];
+  actions?: { action: "view"; label: string; url: string }[];
+}
+
+/** Free instant iOS/Android push notifications via ntfy.sh (JSON publish API supports UTF-8 & action buttons). */
+export async function sendNtfy(topic: string, payload: NtfyPayload): Promise<SendResult> {
+  const cleanTopic = normalizeNtfyTopic(topic);
+  if (!cleanTopic) return { ok: false, detail: "Invalid ntfy topic name (use 4-64 letters, numbers, - or _)" };
+  const base = (process.env.NTFY_BASE_URL || "https://ntfy.sh").replace(/\/+$/, "");
+  try {
+    const res = await http(base, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        topic: cleanTopic,
+        title: payload.title,
+        message: payload.message,
+        priority: payload.priority ?? 3,
+        tags: payload.tags,
+        click: payload.click,
+        actions: payload.actions,
+      }),
+    });
+    return res.ok ? { ok: true } : failure(res, "ntfy");
+  } catch (err) {
+    return errorResult(err);
+  }
+}
+
 /* ----------------------------------------------------------------- email */
 
 export interface EmailMessage {

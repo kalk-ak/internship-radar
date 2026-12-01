@@ -12,6 +12,7 @@ export function readChannels(form: FormData): ChannelInput {
   return {
     push: on("push"),
     pushSubscription: on("push") ? str(form, "pushSubscription") ?? "" : "",
+    ntfyTopic: on("ntfy") ? str(form, "ntfyTopic") ?? "" : "",
     email: on("email") ? str(form, "email") ?? "" : "",
     telegram: on("telegram"),
     discordWebhook: on("discord") ? str(form, "discordWebhook") ?? "" : "",

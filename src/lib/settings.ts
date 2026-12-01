@@ -89,6 +89,7 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
 export function channelStatus(s: Settings) {
   return {
     push: Boolean(s.vapidPublicKey && s.vapidPrivateKey),
+    ntfy: true, // Free ntfy.sh mobile push needs no server credentials
     email: Boolean(s.emailUser && s.emailPassword),
     telegram: Boolean(s.telegramBotToken),
     discord: true,

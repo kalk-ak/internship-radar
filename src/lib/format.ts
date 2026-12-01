@@ -186,6 +186,27 @@ export function webPushPayload(alert: Alert, links: { manage?: string; board: st
   };
 }
 
+/** ntfy.sh mobile push payload with tappable Apply and Manage actions. */
+export function ntfyPayload(alert: Alert, links: { manage?: string; board: string }) {
+  const { shown, hidden } = limitRoles(alert, 5);
+  const lines = shown.map((r) => `• ${r.company}: ${r.title} (${details(r)})`);
+  if (hidden) lines.push(`+${hidden} more roles on the board`);
+  const isHot = alert.roles.some((r) => r.hot);
+  const primaryUrl = alert.roles.length === 1 ? alert.roles[0].url : links.board;
+  const actions: { action: "view"; label: string; url: string }[] = [
+    { action: "view", label: alert.roles.length === 1 ? "Apply now" : "Open roles", url: primaryUrl },
+  ];
+  if (links.manage) actions.push({ action: "view", label: "Manage alerts", url: links.manage });
+  return {
+    title: alert.headline.slice(0, 140),
+    message: lines.join("\n").slice(0, 1500),
+    click: primaryUrl,
+    priority: (isHot ? 4 : 3) as 3 | 4,
+    tags: isHot ? ["fire", "briefcase"] : ["briefcase"],
+    actions,
+  };
+}
+
 /** Instagram caption (links are not clickable on IG, so keep it scannable). */
 export function instagramCaption(company: string, roles: Role[], board: string) {
   const lines = [

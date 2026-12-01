@@ -4,6 +4,7 @@ import {
   sendCallMeBot,
   sendDiscord,
   sendEmail,
+  sendNtfy,
   sendTelegram,
   sendWebPush,
   sendWhatsAppCloud,
@@ -11,7 +12,7 @@ import {
 } from "./channels";
 import { randomId } from "./crypto";
 import { appUrl, DELIVERY_LOG_LIMIT } from "./env";
-import { discordPayload, emailContent, instagramCaption, plainText, telegramHtml, templateParams, webPushPayload } from "./format";
+import { discordPayload, emailContent, instagramCaption, ntfyPayload, plainText, telegramHtml, templateParams, webPushPayload } from "./format";
 import { kv } from "./kv";
 import { buildAlert, filterForPrefs, groupByCompany } from "./match";
 import { channelStatus, saveSettings, type Settings } from "./settings";
@@ -29,10 +30,13 @@ function boardUrl() {
 export async function deliver(sub: Subscriber, alert: Alert, settings: Settings): Promise<DeliveryLog[]> {
   const links = { manage: manageUrl(sub), board: boardUrl() };
   const jobs: [ChannelName, Promise<SendResult>][] = [];
-  const { push, email, telegram, discord, whatsapp } = sub.channels;
+  const { push, ntfy, email, telegram, discord, whatsapp } = sub.channels;
 
   if (push?.verified && push.subscription) {
     jobs.push(["push", sendWebPush(settings, push.subscription, webPushPayload(alert, links))]);
+  }
+  if (ntfy?.verified && ntfy.topic) {
+    jobs.push(["ntfy", sendNtfy(ntfy.topic, ntfyPayload(alert, links))]);
   }
   if (email?.verified) {
     const content = emailContent(alert, links);

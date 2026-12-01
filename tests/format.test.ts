@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { discordPayload, emailContent, telegramHtml, templateParams, webPushPayload } from "../src/lib/format";
+import { normalizeNtfyTopic } from "../src/lib/channels";
+import { discordPayload, emailContent, ntfyPayload, telegramHtml, templateParams, webPushPayload } from "../src/lib/format";
 import { buildAlert } from "../src/lib/match";
 import type { Role } from "../src/lib/types";
 
@@ -62,5 +63,16 @@ describe("formatters", () => {
     expect(push.title.length).toBeLessThanOrEqual(120);
     expect(push.body.length).toBeLessThanOrEqual(240);
     expect(push.url).toBe(links.board);
+  });
+
+  it("produces ntfy payloads and normalizes topic names safely", () => {
+    const ntfy = ntfyPayload(alert, links);
+    expect(ntfy.title.length).toBeLessThanOrEqual(140);
+    expect(ntfy.priority).toBe(4);
+    expect(ntfy.actions.length).toBe(2);
+    expect(normalizeNtfyTopic("https://ntfy.sh/radar-abc_123")).toBe("radar-abc_123");
+    expect(normalizeNtfyTopic("ntfy://ntfy.sh/my-topic")).toBe("my-topic");
+    expect(normalizeNtfyTopic("https://evil.example/topic")).toBeNull();
+    expect(normalizeNtfyTopic("ab")).toBeNull();
   });
 });

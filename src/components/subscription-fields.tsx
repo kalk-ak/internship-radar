@@ -15,6 +15,7 @@ export interface ChannelConfig {
 export interface FieldDefaults {
   name?: string;
   hasPush?: boolean;
+  ntfyTopic?: string;
   email?: string;
   telegram?: boolean;
   discordWebhook?: string;
@@ -117,9 +118,67 @@ function PushSetup({ vapidPublicKey, hasExisting }: { vapidPublicKey?: string; h
   );
 }
 
-function Icon({ name }: { name: "push" | "email" | "telegram" | "discord" | "whatsapp" }) {
+function NtfySetup({ defaultTopic }: { defaultTopic?: string }) {
+  const [topic, setTopic] = useState(defaultTopic ?? "");
+
+  function generateTopic() {
+    const bytes = new Uint8Array(6);
+    crypto.getRandomValues(bytes);
+    const suffix = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    setTopic(`radar-${suffix}`);
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <input
+          name="ntfyTopic"
+          value={topic}
+          onChange={(e) => setTopic(e.target.value)}
+          placeholder="e.g. radar-my-secret-topic"
+          aria-label="ntfy topic name"
+          className={inputClass}
+        />
+        <button
+          type="button"
+          onClick={generateTopic}
+          className="shrink-0 rounded-lg border border-rule-strong bg-paper px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:border-accent hover:text-accent"
+        >
+          Generate private topic
+        </button>
+      </div>
+      <p className="text-sm text-muted">
+        1. Install the free <strong className="text-ink">ntfy</strong> app (
+        <a className="font-medium text-ink underline underline-offset-2" href="https://apps.apple.com/us/app/ntfy/id1625396347" target="_blank" rel="noopener noreferrer">
+          iPhone
+        </a>{" "}
+        /{" "}
+        <a className="font-medium text-ink underline underline-offset-2" href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener noreferrer">
+          Android
+        </a>
+        ). 2. Tap <strong className="text-ink">+</strong> in the app and subscribe to this exact topic name.
+        {topic.trim() && (
+          <>
+            {" "}
+            <a
+              className="font-medium text-accent underline underline-offset-2"
+              href={`https://ntfy.sh/${encodeURIComponent(topic.trim())}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open ntfy.sh/{topic.trim()}
+            </a>
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+function Icon({ name }: { name: "push" | "ntfy" | "email" | "telegram" | "discord" | "whatsapp" }) {
   const paths = {
     push: <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9ZM13.73 21a2 2 0 0 1-3.46 0" />,
+    ntfy: <path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm5 14h.01" />,
     email: <path d="M3 6.5 12 13l9-6.5M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z" />,
     telegram: <path d="m21 4-18 7.2 6 2.3M21 4l-3.2 16-8.3-6.5M21 4 9.5 13.5v5.5l3-3.4" />,
     discord: <path d="M8 15.5c2.6 1.2 5.4 1.2 8 0M9 11.5h.01M15 11.5h.01M7.5 6.5C9 5.8 10.5 5.5 12 5.5s3 .3 4.5 1c1.6 2.3 2.6 5 2.9 8.3-1.3 1.1-2.7 1.9-4.2 2.4l-1-1.7M7.5 6.5C5.9 8.8 4.9 11.5 4.6 14.8c1.3 1.1 2.7 1.9 4.2 2.4l1-1.7" />,
@@ -142,7 +201,7 @@ function ChannelRow({
   children,
 }: {
   id: string;
-  icon: "push" | "email" | "telegram" | "discord" | "whatsapp";
+  icon: "push" | "ntfy" | "email" | "telegram" | "discord" | "whatsapp";
   title: string;
   hint: string;
   defaultOn: boolean;
@@ -190,7 +249,7 @@ export function SubscriptionFields({
 }: {
   config: ChannelConfig;
   defaults?: FieldDefaults;
-  statuses?: Partial<Record<"push" | "email" | "telegram" | "discord" | "whatsapp", boolean>>;
+  statuses?: Partial<Record<"push" | "ntfy" | "email" | "telegram" | "discord" | "whatsapp", boolean>>;
   showName?: boolean;
 }) {
   const prefs = defaults.prefs ?? { categories: ["Software"], hotOnly: true, watch: [] };
@@ -236,6 +295,17 @@ export function SubscriptionFields({
               <PushSetup vapidPublicKey={config.vapidPublicKey} hasExisting={defaults.hasPush} />
             </ChannelRow>
           )}
+
+          <ChannelRow
+            id="ntfy"
+            icon="ntfy"
+            title="Phone app (ntfy.sh — Free)"
+            hint="Instant lock-screen alerts on iPhone and Android via the free ntfy app, with a one-tap Apply button."
+            defaultOn={Boolean(defaults.ntfyTopic)}
+            status={chip("ntfy")}
+          >
+            <NtfySetup defaultTopic={defaults.ntfyTopic} />
+          </ChannelRow>
 
           <ChannelRow
             id="email"

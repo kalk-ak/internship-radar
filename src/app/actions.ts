@@ -68,7 +68,7 @@ export async function updateSubscriptionAction(token: string, _prev: FormState, 
     const sub = await subscriberOrThrow(token);
     const channels = readChannels(form);
     const hasPush = Boolean(channels.push && (channels.pushSubscription?.trim() || sub.channels.push));
-    if (!hasPush && !channels.email?.trim() && !channels.telegram && !channels.discordWebhook?.trim() && !channels.whatsappPhone?.trim()) {
+    if (!hasPush && !channels.ntfyTopic?.trim() && !channels.email?.trim() && !channels.telegram && !channels.discordWebhook?.trim() && !channels.whatsappPhone?.trim()) {
       return { ok: false, message: "Keep at least one channel, or unsubscribe instead." };
     }
     const name = str(form, "name")?.trim();

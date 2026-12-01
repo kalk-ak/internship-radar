@@ -106,4 +106,30 @@ describe("runCheck", () => {
     expect(logs[0].channel).toBe("discord");
     expect(fetchMock).toHaveBeenCalledOnce();
   });
+
+  it("delivers test alerts over ntfy.sh JSON API", async () => {
+    const { sendTestAlert } = await import("../src/lib/notify");
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "ntfy-1" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const logs = await sendTestAlert(
+      {
+        id: "sub2",
+        name: "Sam",
+        createdAt: Date.now(),
+        manageToken: "b".repeat(32),
+        prefs: { categories: ["Software"], hotOnly: true, watch: [] },
+        channels: { ntfy: { topic: "radar-test-topic", verified: true } },
+        paused: false,
+        alertsSent: 0,
+      },
+      {},
+    );
+    expect(logs).toHaveLength(1);
+    expect(logs[0].ok).toBe(true);
+    expect(logs[0].channel).toBe("ntfy");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://ntfy.sh");
+    expect(JSON.parse(String(init.body)).topic).toBe("radar-test-topic");
+  });
 });

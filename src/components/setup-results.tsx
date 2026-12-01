@@ -2,6 +2,7 @@ import type { SetupReport } from "@/lib/subscribers";
 
 const CHANNEL_NAMES: Record<string, string> = {
   push: "Push",
+  ntfy: "ntfy",
   email: "Email",
   telegram: "Telegram",
   discord: "Discord",

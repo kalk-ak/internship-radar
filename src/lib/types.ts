@@ -111,8 +111,14 @@ export interface PushChannel {
   verified: boolean;
 }
 
+export interface NtfyChannel {
+  topic: string;
+  verified: boolean;
+}
+
 export interface Channels {
   push?: PushChannel;
+  ntfy?: NtfyChannel;
   email?: EmailChannel;
   telegram?: TelegramChannel;
   discord?: DiscordChannel;
@@ -120,7 +126,7 @@ export interface Channels {
 }
 
 export type ChannelName = keyof Channels;
-export const CHANNEL_NAMES: ChannelName[] = ["push", "email", "telegram", "discord", "whatsapp"];
+export const CHANNEL_NAMES: ChannelName[] = ["push", "ntfy", "email", "telegram", "discord", "whatsapp"];
 
 export interface Subscriber {
   id: string;
