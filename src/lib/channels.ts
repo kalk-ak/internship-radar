@@ -360,28 +360,39 @@ export async function instagramMe(rawToken: string) {
     );
   }
   if (token.startsWith("EAA")) {
-    // Support Facebook Login / Business System User tokens (EAA...) via graph.facebook.com.
-    const direct = await http(`${FB_API}/me?fields=id,name,instagram_business_account{id,username}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!direct.ok) throw new Error(`Facebook Graph /me ${direct.status}: ${(await direct.text()).slice(0, 220)}`);
-    const directData = (await direct.json()) as { instagram_business_account?: { id: string; username?: string } };
-    if (directData.instagram_business_account?.id) {
-      const ig = directData.instagram_business_account;
-      return { user_id: ig.id, id: ig.id, username: ig.username || ig.id };
-    }
+    // Support Facebook Login / Business System User / Page tokens (EAA...) via graph.facebook.com.
+    // 1. User / System User token: list Pages with connected Instagram Business Accounts.
     const pagesRes = await http(`${FB_API}/me/accounts?fields=name,instagram_business_account{id,username}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!pagesRes.ok) throw new Error(`Facebook Graph /me/accounts ${pagesRes.status}: ${(await pagesRes.text()).slice(0, 220)}`);
-    const pages = (await pagesRes.json()) as { data?: { instagram_business_account?: { id: string; username?: string } }[] };
-    const ig = pages.data?.find((p) => p.instagram_business_account?.id)?.instagram_business_account;
-    if (!ig) {
-      throw new Error(
-        "Your Facebook (EAA…) token is valid, but no connected Instagram Business account was found. Link your Instagram account to a Facebook Page, or generate an IGAA… token under Meta Dashboard → Instagram → API setup with Instagram login.",
-      );
+    if (pagesRes.ok) {
+      const pages = (await pagesRes.json()) as {
+        data?: { name?: string; instagram_business_account?: { id: string; username?: string } }[];
+      };
+      const ig = pages.data?.find((p) => p.instagram_business_account?.id)?.instagram_business_account;
+      if (ig) return { user_id: ig.id, id: ig.id, username: ig.username || ig.id };
     }
-    return { user_id: ig.id, id: ig.id, username: ig.username || ig.id };
+
+    // 2. Page token directly: check instagram_business_account on /me.
+    const direct = await http(`${FB_API}/me?fields=id,name,instagram_business_account{id,username}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (direct.ok) {
+      const directData = (await direct.json()) as { instagram_business_account?: { id: string; username?: string } };
+      if (directData.instagram_business_account?.id) {
+        const ig = directData.instagram_business_account;
+        return { user_id: ig.id, id: ig.id, username: ig.username || ig.id };
+      }
+    }
+
+    if (!pagesRes.ok && !direct.ok) {
+      const errBody = (await pagesRes.text().catch(() => "")) || (await direct.text().catch(() => ""));
+      throw new Error(`Facebook Graph API rejected this EAA… token: ${errBody.slice(0, 220)}`);
+    }
+
+    throw new Error(
+      "Your Facebook (EAA…) token is valid, but no connected Instagram Business account was found. Make sure (1) your Instagram account is linked to a Facebook Page and this token has pages_show_list + instagram_basic + instagram_content_publish permissions, OR (2) generate an IGAA… token under Meta Dashboard → Instagram → API setup with Instagram login.",
+    );
   }
 
   const res = await http(`${IG_API}/me?fields=user_id,username&access_token=${encodeURIComponent(token)}`);
